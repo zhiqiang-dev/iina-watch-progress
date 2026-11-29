@@ -340,12 +340,30 @@ document.addEventListener("pointercancel", event => {
   const target = seekTarget(event.target); if (!target) return;
   delete target.input.dataset.scrubbing; virtual.setScrubbing(target.id, false); scrubbing = undefined; sections.invalidate("Selection"); updateRows(); renderSelection();
 });
+let hoverFrame: number | undefined, hover: { input: HTMLInputElement; x: number } | undefined;
+function cancelHover(): void {
+  if (hoverFrame !== undefined) cancelAnimationFrame(hoverFrame);
+  hoverFrame = undefined; hover = undefined;
+}
 document.addEventListener("pointermove", event => {
-  const target = seekTarget(event.target); if (!target) return;
-  const bounds = target.input.getBoundingClientRect();
-  const seconds = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)) * Number(target.input.max);
-  target.input.title = time(seconds);
+  const target = seekTarget(event.target);
+  if (!target || document.hidden) { cancelHover(); return; }
+  hover = { input: target.input, x: event.clientX };
+  if (hoverFrame !== undefined) return;
+  hoverFrame = requestAnimationFrame(() => {
+    hoverFrame = undefined;
+    const current = hover; hover = undefined;
+    if (!current?.input.isConnected || current.input.disabled || document.hidden) return;
+    const bounds = current.input.getBoundingClientRect();
+    if (bounds.width <= 0) return;
+    const seconds = Math.min(1, Math.max(0, (current.x - bounds.left) / bounds.width)) * Number(current.input.max);
+    const title = time(seconds);
+    if (current.input.title !== title) current.input.title = title;
+  });
 });
+document.addEventListener("pointerout", cancelHover);
+document.addEventListener("pointercancel", cancelHover);
+document.addEventListener("scroll", cancelHover, { capture: true, passive: true });
 function navigationMessage(message = ""): void { text("navigation-message", message); el("navigation-message").hidden = !message; }
 function selectLocated(id: string): void {
   setSettings(false);
@@ -428,6 +446,7 @@ el("show-stats").addEventListener("change", () => {
 });
 if (window.wpPreview) el("preview-label").hidden = false;
 document.addEventListener("visibilitychange", () => {
+  cancelHover();
   rowMenu.close();
   virtual.setVisible(!document.hidden);
   if (document.hidden) rememberNow(); else for (const next of hiddenUpdates.drain()) render(next);

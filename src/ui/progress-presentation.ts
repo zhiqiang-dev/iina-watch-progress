@@ -1,5 +1,10 @@
 import type { VideoRecord } from "../models/video-record";
 
+export function timeColumnWidth(seconds: number): number {
+  if (!Number.isFinite(seconds) || seconds < 3600) return 5;
+  return Math.max(2, String(Math.floor(seconds / 3600)).length) + 6;
+}
+
 export function formatTime(seconds: number, unknownWhenZero = false): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return unknownWhenZero ? "—" : "00:00";
   const total = Math.floor(seconds), hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60);

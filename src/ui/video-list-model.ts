@@ -1,5 +1,5 @@
 import type { VideoRecord, WatchStatus } from "../models/video-record";
-import { formatTime } from "./progress-presentation";
+import { timeColumnWidth } from "./progress-presentation";
 
 export type VideoFilter = "all" | WatchStatus;
 export type VideoSort = "name" | "progress" | "recent";
@@ -108,7 +108,7 @@ export class VideoListModel {
     if (record.status === "watching") this.watching += delta;
   }
   private measureTime(record: VideoRecord): void {
-    this.timeCharacters = Math.max(this.timeCharacters, formatTime(record.duration).length, formatTime(record.position).length);
+    this.timeCharacters = Math.max(this.timeCharacters, timeColumnWidth(record.duration), timeColumnWidth(record.position));
   }
   private rebuild(): void {
     if (!this.orderedIds) {

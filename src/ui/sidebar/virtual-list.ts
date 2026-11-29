@@ -67,8 +67,10 @@ export class VirtualVideoList {
   private render(): void {
     this.metrics.frames++;
     const ids = this.model.ids, height = `${ids.length * this.rowHeight}px`;
-    this.timeCharacters = this.model.timeCharacters;
-    this.content.style.setProperty("--time-chars", String(this.model.timeCharacters));
+    if (this.timeCharacters !== this.model.timeCharacters) {
+      this.timeCharacters = this.model.timeCharacters;
+      this.content.style.setProperty("--time-chars", String(this.timeCharacters));
+    }
     if (this.content.style.height !== height) this.content.style.height = height;
     const visible = Math.ceil(this.viewport.clientHeight / this.rowHeight);
     const first = Math.max(0, Math.min(ids.length - visible, Math.floor(this.viewport.scrollTop / this.rowHeight)));

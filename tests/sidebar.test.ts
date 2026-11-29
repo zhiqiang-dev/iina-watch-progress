@@ -55,6 +55,28 @@ function sidebar(count = 1000, displaySetting?: string) {
 }
 
 describe("bundled sidebar interactions", () => {
+  it("updates time column CSS only when the shared format grows", () => {
+    const app = sidebar(), write = vi.spyOn(app.el("list-content").style, "setProperty");
+    const record = app.state.videos[3]!;
+    app.patch({ videos: [{ ...record, position: 10 }] });
+    expect(write).not.toHaveBeenCalled();
+    app.patch({ videos: [{ ...record, duration: 3600 }] });
+    expect(write).toHaveBeenCalledExactlyOnceWith("--time-chars", "8");
+    app.patch({ videos: [{ ...record, duration: 3600, position: 11 }] });
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+  it("coalesces hover layout reads per frame and discards stale targets", () => {
+    const app = sidebar(), seek = app.el("list-content").querySelector<HTMLInputElement>('[data-active="true"] .row-seek')!;
+    const bounds = vi.spyOn(seek, "getBoundingClientRect").mockReturnValue({ left: 10, width: 100 } as DOMRect);
+    const move = (x: number) => seek.dispatchEvent(new app.w.MouseEvent("pointermove", { bubbles: true, clientX: x }));
+    for (let x = 20; x <= 70; x++) move(x);
+    expect(bounds).not.toHaveBeenCalled(); app.flushFrames();
+    expect(bounds).toHaveBeenCalledTimes(1); expect(seek.title).toBe("01:00");
+    move(30); seek.dispatchEvent(new app.w.MouseEvent("pointerout", { bubbles: true })); app.flushFrames();
+    expect(bounds).toHaveBeenCalledTimes(1);
+    move(40); seek.disabled = true; app.flushFrames(); expect(bounds).toHaveBeenCalledTimes(1);
+    seek.disabled = false; move(40); seek.remove(); app.flushFrames(); expect(bounds).toHaveBeenCalledTimes(1);
+  });
   it("targets the right-clicked row without playing it and keeps that target during playback changes", () => {
     const app = sidebar(), row = app.el("list-content").querySelector<HTMLElement>(".video-row")!, id = row.dataset.id!;
     row.dispatchEvent(new app.w.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 900, clientY: 700 }));
