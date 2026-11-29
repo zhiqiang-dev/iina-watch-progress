@@ -55,6 +55,33 @@ function sidebar(count = 1000, displaySetting?: string) {
 }
 
 describe("bundled sidebar interactions", () => {
+  it("targets the right-clicked row without playing it and keeps that target during playback changes", () => {
+    const app = sidebar(), row = app.el("list-content").querySelector<HTMLElement>(".video-row")!, id = row.dataset.id!;
+    row.dispatchEvent(new app.w.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 900, clientY: 700 }));
+    expect(app.el("row-menu").hidden).toBe(false); expect(app.actions).toEqual([]);
+    expect(app.el("selected-name").textContent).toBe("001 课程.mp4");
+    expect(app.el("row-menu").querySelector<HTMLButtonElement>('[data-row-action="complete"]')!.disabled).toBe(true);
+    app.patch({ activeId: app.state.videos[4]!.id, paused: false });
+    app.el("row-menu").querySelector<HTMLButtonElement>('[data-row-action="reveal-file"]')!.click();
+    expect(app.actions).toEqual([{ type: "reveal-file", id }]);
+    expect(app.el("row-menu").hidden).toBe(true);
+    expect(app.w.document.activeElement).toBe(app.el("list"));
+  });
+  it("supports keyboard row actions, read-only updates and menu dismissal", () => {
+    const app = sidebar(); app.key("list", "F10", { shiftKey: true });
+    const menu = app.el("row-menu"), button = (action: string) => menu.querySelector<HTMLButtonElement>(`[data-row-action="${action}"]`)!;
+    expect(button("toggle-playback").textContent).toBe("继续播放");
+    app.patch({ storage: { ...app.state.storage, readOnly: true } });
+    expect(button("complete").disabled).toBe(true); expect(button("reset").disabled).toBe(true);
+    app.key("row-menu", "ArrowDown"); expect(app.w.document.activeElement).toBe(button("reveal-file"));
+    app.key("row-menu", "Escape"); expect(menu.hidden).toBe(true);
+    app.key("list", "F10", { shiftKey: true });
+    app.el("list").dispatchEvent(new app.w.Event("scroll")); expect(menu.hidden).toBe(true);
+    app.key("list", "F10", { shiftKey: true }); app.input("search", "058"); app.key("search", "Enter");
+    expect(menu.hidden).toBe(true);
+    app.input("search", ""); app.key("search", "Enter"); app.key("list", "F10", { shiftKey: true });
+    button("toggle-playback").click(); expect(app.actions.at(-1)).toEqual({ type: "toggle-playback", id: app.state.activeId });
+  });
   it("starts with statistics/settings/details collapsed and remembers the statistics display choice", () => {
     const app = sidebar();
     expect(app.el("stats-panel").hidden).toBe(true); expect(app.el("settings-panel").hidden).toBe(true);

@@ -8,6 +8,7 @@ import { ViewUpdateBuffer } from "../view-update-buffer";
 import { SearchInput } from "../search-input";
 import { RenderSections } from "../render-sections";
 import { adjacentUnfinished, numberedVideos } from "../list-navigation";
+import { RowMenu } from "./row-menu";
 
 interface WebViewBridge {
   postMessage(name: string, data?: unknown): void;
@@ -44,10 +45,18 @@ let follow = true, lastActiveId: string | undefined, pendingFollow: string | und
 let pendingRestore: BrowseState | undefined, rememberTimer: number | undefined;
 let locateBlocked = false, revealedQuery: { filter: VideoFilter; search: string; sort: VideoSort } | undefined;
 const searchInput = new SearchInput(() => updateQuery());
+const rowMenu = new RowMenu(el("row-menu"), list, id => {
+  const record = model.records.get(id);
+  return record && model.indexOf(id) >= 0 ? { name: record.fileName, completed: record.status === "completed",
+    readOnly: !!state?.storage.readOnly, active: state?.activeId === id, paused: state?.paused ?? true } : undefined;
+}, id => {
+  selectedId = id; pauseFollow(); updateRows(); renderSelection(); renderNavigation(); rememberSoon();
+}, (type, id) => send({ type, id }));
 try { el<HTMLInputElement>("show-stats").checked = JSON.parse(browserStorage?.getItem("watch-progress:display:v1") ?? "null")?.showStats === true; }
 catch { /* Display preferences must never block playback or record loading. */ }
 el("stats-panel").hidden = !el<HTMLInputElement>("show-stats").checked;
 function setSettings(open: boolean, restoreFocus = false): void {
+  if (open) rowMenu.close();
   el("settings-panel").hidden = !open; el("settings-toggle").setAttribute("aria-expanded", String(open));
   if (open) el("settings-close").focus(); else if (restoreFocus) el("settings-toggle").focus();
 }
@@ -202,6 +211,7 @@ function render(next: ViewState): void {
       virtual.scrollTo(index >= 0 ? index * virtual.rowHeight + anchor.anchorOffset : anchor.scrollTop);
     }
   } else {
+    rowMenu.close();
     if (state?.selectedFolder !== next.selectedFolder) {
       rememberNow();
       searchInput.reset();
@@ -244,11 +254,13 @@ function render(next: ViewState): void {
     virtual.setScrubbing(scrubbing.id, false); scrubbing = undefined; delete el<HTMLInputElement>("selected-seek").dataset.scrubbing;
   }
   renderOverview(); renderListState(); renderSelection(); renderNavigation(); updateRows(changedIds);
+  rowMenu.refresh();
   if (pendingRestore && model.total) { virtual.scrollTo(restoreAnchor(model.ids, pendingRestore, virtual.rowHeight)); pendingRestore = undefined; }
   if (locateRequested && state.activeId && model.records.has(state.activeId)) { locateRequested = false; locateCurrent(); }
   else if (pendingFollow && model.records.has(pendingFollow)) { pendingFollow = undefined; locateCurrent(false); }
 }
 function updateQuery(manual = true): void {
+  rowMenu.close();
   searchInput.cancel();
   if (manual) { pauseFollow(); revealedQuery = undefined; }
   model.setQuery(filter, search, sort); virtual.scrollTo(0); queryControls(); renderListState(); renderSelection(); updateRows(); renderNavigation(); rememberSoon();
@@ -272,6 +284,7 @@ list.addEventListener("dblclick", event => {
   if (id) send({ type: "play", id });
 });
 list.addEventListener("keydown", event => {
+  if (event.shiftKey && event.key === "F10" && selectedId) { event.preventDefault(); rowMenu.open(selectedId); return; }
   if ((event.target as HTMLElement).matches("input[type=range]")) return;
   if ((event.key === "Enter" || event.key === " ") && selectedId) {
     event.preventDefault(); send({ type: event.key === " " ? "toggle-playback" : "play", id: selectedId }); return;
@@ -415,6 +428,7 @@ el("show-stats").addEventListener("change", () => {
 });
 if (window.wpPreview) el("preview-label").hidden = false;
 document.addEventListener("visibilitychange", () => {
+  rowMenu.close();
   virtual.setVisible(!document.hidden);
   if (document.hidden) rememberNow(); else for (const next of hiddenUpdates.drain()) render(next);
   send({ type: "visibility", visible: !document.hidden });

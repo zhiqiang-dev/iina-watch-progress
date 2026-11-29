@@ -58,6 +58,14 @@
     <div id="notice" class="notice" role="status" hidden></div>
     <section id="list" class="video-list" role="listbox" aria-label="视频列表，使用方向键选择，回车播放，空格播放或暂停" tabindex="0"><div id="list-content"></div></section>
     <div id="empty" class="empty" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="5" y="9" width="30" height="23" rx="4"/><path d="m17 16 9 5-9 5z"/></svg><strong id="empty-title">还没有视频</strong><p id="empty-description">在 IINA 中打开本地视频或文件夹，<br>观看记录会自动出现在这里。</p></div>
+    <div id="row-menu" class="row-menu" role="menu" aria-label="视频操作" hidden>
+      <div class="row-menu-title" aria-hidden="true"></div>
+      <button role="menuitem" data-row-action="toggle-playback">播放视频</button>
+      <button role="menuitem" data-row-action="complete">标记完成</button>
+      <button role="menuitem" data-row-action="reset">重置观看记录</button>
+      <hr role="separator">
+      <button role="menuitem" data-row-action="reveal-file">在 Finder 中显示视频</button>
+    </div>
     <footer>
       <details id="selection" class="selection" hidden>
         <summary aria-label="选中视频详情"><span class="selection-label">选中</span><span id="selected-name" class="selected-name"></span><span id="selected-status"></span></summary>
