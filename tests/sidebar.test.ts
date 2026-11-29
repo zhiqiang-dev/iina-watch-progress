@@ -15,7 +15,7 @@ beforeAll(async () => {
 });
 afterEach(() => { opened.splice(0).forEach(dom => dom.window.close()); vi.useRealTimers(); });
 
-function sidebar(count = 1000) {
+function sidebar(count = 1000, displaySetting?: string) {
   vi.useFakeTimers();
   const dom = new JSDOM(html, { url: "https://preview.test/?benchmark=1", runScripts: "outside-only", pretendToBeVisual: true });
   opened.push(dom);
@@ -39,10 +39,12 @@ function sidebar(count = 1000) {
     } },
   });
   w.localStorage.setItem("watch-progress:browse:v1", JSON.stringify([["/Remembered", DEFAULT_BROWSE]]));
+  if (displaySetting !== undefined) w.localStorage.setItem("watch-progress:display:v1", displaySetting);
   w.eval(code);
   function flushFrames() { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } }
   flushFrames();
   return { w, el, actions, state, flushFrames,
+    expandSelection: () => { el<HTMLDetailsElement>("selection").open = true; el("selection").dispatchEvent(new w.Event("toggle")); },
     key: (id: string, key: string, options = {}) => el(id).dispatchEvent(new w.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options })),
     input: (id: string, value: string) => { el<HTMLInputElement>(id).value = value; el(id).dispatchEvent(new w.Event("input", { bubbles: true })); },
     patch: (overrides: Partial<ViewPatch> = {}) => {
@@ -53,6 +55,42 @@ function sidebar(count = 1000) {
 }
 
 describe("bundled sidebar interactions", () => {
+  it("starts with statistics/settings/details collapsed and remembers the statistics display choice", () => {
+    const app = sidebar();
+    expect(app.el("stats-panel").hidden).toBe(true); expect(app.el("settings-panel").hidden).toBe(true);
+    expect(app.el<HTMLDetailsElement>("selection").open).toBe(false);
+    app.el("settings-toggle").click(); expect(app.el("settings-panel").hidden).toBe(false);
+    expect(app.el("settings-toggle").getAttribute("aria-expanded")).toBe("true");
+    app.el("show-stats").click(); expect(app.el("stats-panel").hidden).toBe(false);
+    const saved = app.w.localStorage.getItem("watch-progress:display:v1")!;
+    app.key("settings-close", "Escape"); expect(app.el("settings-panel").hidden).toBe(true);
+    expect(app.w.document.activeElement).toBe(app.el("settings-toggle"));
+    expect(sidebar(8, saved).el("stats-panel").hidden).toBe(false);
+    expect(sidebar(8, "broken").el("stats-panel").hidden).toBe(true);
+  });
+  it("shows elapsed time and total on opposite sides, labels status on the heading and omits percentages", () => {
+    const app = sidebar(), rows = app.el("list-content").querySelectorAll(".video-row");
+    expect(rows[0]!.querySelector(".row-position")?.textContent).toBe("00:00");
+    expect(rows[0]!.querySelector(".row-duration")?.textContent).toBe("01:40");
+    expect(rows[0]!.querySelector(".row-heading .row-badge")?.textContent).toBe("已完成");
+    expect(app.el("list-content").textContent).not.toContain("%");
+    app.patch({ videos: [{ ...app.state.videos[3]!, duration: 3661 }] });
+    expect(app.el("list-content").style.getPropertyValue("--time-chars")).toBe("8");
+    expect(app.el("list-content").querySelector('[data-active="true"] .row-duration')?.textContent).toBe("01:01:01");
+    app.patch({ videos: [{ ...app.state.videos[3]!, duration: 0 }] });
+    expect(app.el("list-content").querySelector('[data-active="true"] .row-duration')?.textContent).toBe("—");
+    expect(app.el("list-content").querySelector<HTMLInputElement>('[data-active="true"] .row-seek')?.disabled).toBe(true);
+  });
+  it("refreshes collapsed selection details on expansion without stale positions or read-only controls", () => {
+    const app = sidebar(); app.patch({ videos: [{ ...app.state.videos[3]!, position: 10 }] });
+    expect(app.el("selected-position").textContent).toBe(""); app.expandSelection();
+    expect(app.el("selected-position").textContent).toContain("00:10");
+    app.el<HTMLDetailsElement>("selection").open = false; app.el("selection").dispatchEvent(new app.w.Event("toggle"));
+    app.patch({ videos: [{ ...app.state.videos[3]!, position: 20 }], storage: { ...app.state.storage, readOnly: true } });
+    app.expandSelection(); expect(app.el("selected-position").textContent).toContain("00:20");
+    expect(app.el<HTMLButtonElement>("complete-selected").disabled).toBe(true);
+    app.el("settings-toggle").click(); app.el("search").click(); expect(app.el("settings-panel").hidden).toBe(true);
+  });
   it("keeps the browsing anchor when changing two-line density at the end of a long list", () => {
     const app = sidebar(); app.key("list", "End"); app.flushFrames();
     const list = app.el("list"), anchor = Math.floor(list.scrollTop / ROW_HEIGHT);
@@ -68,8 +106,9 @@ describe("bundled sidebar interactions", () => {
     const active = app.el("list-content").querySelector<HTMLElement>('[data-active="true"]')!;
     const seek = active.querySelector<HTMLInputElement>(".row-seek")!;
     seek.value = "25"; seek.dispatchEvent(new app.w.Event("input", { bubbles: true }));
-    expect(active.querySelector(".row-position")?.textContent).toBe("0:25 / 1:40");
-    expect(active.querySelector<HTMLElement>(".row-position")?.title).toContain("剩余 1:15");
+    expect(active.querySelector(".row-position")?.textContent).toBe("00:25");
+    expect(active.querySelector(".row-duration")?.textContent).toBe("01:40");
+    expect(active.querySelector<HTMLElement>(".row-position")?.title).toContain("剩余 01:15");
     seek.dispatchEvent(new app.w.Event("change", { bubbles: true }));
     active.querySelector<HTMLButtonElement>(".row-icon")!.click();
     expect(app.actions).toEqual([{ type: "seek", id: app.state.activeId, position: 25 }, { type: "toggle-playback", id: app.state.activeId }]);
@@ -93,6 +132,7 @@ describe("bundled sidebar interactions", () => {
     app.patch({ storage: { ...app.state.storage, dirty: true } });
     for (const key of ["frames", "patched", "renderSelection", "renderStats", "renderNavigation"]) expect(app.el("list").dataset[key]).toBe(before[key]);
     expect(app.el("storage-status").textContent).toBe("等待保存…");
+    app.expandSelection();
     app.patch({ storage: { ...app.state.storage, readOnly: true } });
     expect(app.el<HTMLButtonElement>("complete-selected").disabled).toBe(true);
     expect(app.el("list").dataset.frames).toBe(before.frames);
@@ -101,7 +141,7 @@ describe("bundled sidebar interactions", () => {
     const app = sidebar();
     app.patch({ videos: [{ ...app.state.videos[3]!, status: "completed", progress: 1, completionSource: "manual" }] });
     expect(app.el("completed").textContent).toBe("4/1000");
-    expect(app.el("selected-percent").textContent).toBe("已完成");
+    expect(app.el("selected-status").textContent).toBe("已完成"); app.expandSelection();
     expect(app.el<HTMLButtonElement>("complete-selected").disabled).toBe(true);
     app.el("next-unfinished").click(); expect(app.el("selected-name").textContent).toBe("005 课程.mp4");
     app.patch({ settings: { completionThreshold: 0.8, saveIntervalSeconds: 30 } });
@@ -134,7 +174,7 @@ describe("bundled sidebar interactions", () => {
     expect(app.actions).toEqual([{ type: "folder", path: "/Remembered" }]);
   });
   it("restores the displayed seek position after cancellation and ignores stale media patches", () => {
-    const app = sidebar(); app.input("selected-seek", "50"); expect(app.el("selected-position").textContent).toContain("0:50");
+    const app = sidebar(); app.expandSelection(); app.input("selected-seek", "50"); expect(app.el("selected-position").textContent).toContain("00:50");
     app.el("selected-seek").dispatchEvent(new app.w.Event("pointercancel", { bubbles: true }));
     expect(app.el<HTMLInputElement>("selected-seek").value).toBe("0");
     app.patch({ scope: 999, videos: [{ ...app.state.videos[3]!, position: 80 }], media: { id: app.state.activeId!, width: 4, height: 4, codec: "wrong" } });

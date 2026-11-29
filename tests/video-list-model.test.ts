@@ -16,6 +16,13 @@ function reference(records: VideoRecord[], filter: VideoFilter, search: string, 
       collator.compare(a.fileName, b.fileName) || a.id.localeCompare(b.id)).map(record => record.id);
 }
 describe("incremental video list", () => {
+  it("uses a common time-column width across visible and hidden videos, including hours and unknown durations", () => {
+    const records = fixture(1000), model = new VideoListModel();
+    records[999] = { ...records[999]!, duration: 3661 };
+    model.replace(records); model.setQuery("all", "视频 1", "name"); expect(model.timeCharacters).toBe(8);
+    model.apply([{ ...records[999]!, duration: 360000 }]); expect(model.timeCharacters).toBe(9);
+    model.replace([{ ...records[0]!, duration: 0, position: 0 }]); expect(model.timeCharacters).toBe(5);
+  });
   it("reuses sorting for changing searches/filters and invalidates changed sort keys including hidden records", () => {
     const records = fixture(1000), model = new VideoListModel(); model.replace(records);
     for (const filter of ["all", "completed", "watching", "unwatched"] as VideoFilter[]) {

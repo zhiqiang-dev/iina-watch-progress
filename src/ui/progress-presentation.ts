@@ -1,10 +1,11 @@
 import type { VideoRecord } from "../models/video-record";
 
 export function formatTime(seconds: number, unknownWhenZero = false): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return unknownWhenZero ? "—" : "0:00";
+  if (!Number.isFinite(seconds) || seconds <= 0) return unknownWhenZero ? "—" : "00:00";
   const total = Math.floor(seconds), hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60);
   const secs = String(total % 60).padStart(2, "0");
-  return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${secs}` : `${minutes}:${secs}`;
+  const mins = String(minutes).padStart(2, "0");
+  return hours ? `${String(hours).padStart(2, "0")}:${mins}:${secs}` : `${mins}:${secs}`;
 }
 export function positionRatio(position: number, duration: number): number {
   return Number.isFinite(position) && Number.isFinite(duration) && duration > 0 ? Math.min(1, Math.max(0, position / duration)) : 0;
@@ -22,5 +23,5 @@ export function recentTime(timestamp: number, now = Date.now()): string {
   return date.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" });
 }
 export function progressDescription(record: VideoRecord): string {
-  return `最后位置 ${formatTime(record.position)}，${record.status === "completed" ? "已完成" : `历史最远 ${Math.floor(record.progress * 100)}%`}；浅色为最远到达位置，实色和圆点为最后位置，不代表实际观看覆盖率。`;
+  return `最后位置 ${formatTime(record.position)}，${record.status === "completed" ? "已完成" : `历史最远 ${formatTime(record.maxPosition)} / ${formatTime(record.duration, true)}`}；浅色为最远到达位置，实色和圆点为最后位置，不代表实际观看覆盖率。`;
 }

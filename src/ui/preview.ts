@@ -10,7 +10,7 @@ const params = new URLSearchParams(location.search);
 const count = params.has("empty") ? 0 : Math.min(10000, Math.max(8, Number(params.get("count")) || 8));
 const videos = Array.from({ length: count }, (_, index) => {
   const record = createRecord(`${folder}/${String(index + 1).padStart(2, "0")}. ${names[index] ?? `视频 ${index + 1}`}.mp4`, Date.now());
-  record.duration = durations[index] ?? 1800;
+  record.duration = params.has("alignment") ? [90, 0, 3661, 2712, 120, 3010, 360000, 1110][index] ?? 1800 : durations[index] ?? 1800;
   if (index < 3) return markCompleted(record, Date.now());
   if (index < 5) {
     record.progress = index === 3 ? 0.65 : 0.23;

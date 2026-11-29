@@ -13,47 +13,62 @@
   <main id="app">
     <header>
       <div class="heading">
-        <span class="app-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 5.5c3-1 5-1 8 1 3-2 5-2 8-1v14c-3-1-5-1-8 1-3-2-5-2-8-1zM12 6.5v14" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
-        <div class="title-group"><span class="eyebrow">观看进度</span><h1 id="folder-title">视频课程</h1></div>
-        <button id="refresh" class="icon-button" title="刷新文件夹" aria-label="刷新文件夹">↻</button>
-        <button id="detach" class="icon-button" title="独立窗口" aria-label="打开独立窗口">↗</button>
+        <h1 id="folder-title">视频课程</h1><span id="list-count">0 个视频</span>
+        <button id="continue" class="continue-button" disabled><span aria-hidden="true">▶</span><span id="continue-label">继续观看</span></button>
+        <button id="settings-toggle" class="icon-button" title="列表与数据设置" aria-label="列表与数据设置" aria-expanded="false" aria-controls="settings-panel">⚙</button>
       </div>
-      <label class="folder-control"><span class="sr-only">文件夹</span><select id="folder" title="切换文件夹"><option>尚未打开文件夹</option></select></label>
-      <div class="stats" aria-label="文件夹统计">
-        <div><span>已完成</span><strong id="completed">0<small>/0</small></strong></div>
-        <div><span>观看中</span><strong id="watching">0</strong></div>
-        <div><span>完成率</span><strong id="rate">0<small>%</small></strong></div>
-      </div>
-      <div class="overall-track"><div id="overall-progress"></div></div>
-      <button id="continue" class="continue-button" disabled><span aria-hidden="true">▶</span><span id="continue-label">继续观看</span></button>
-      <div id="continue-hint" class="continue-hint">打开视频文件夹，开始记录观看进度</div>
-      <div class="current-toolbar"><span id="current-name">尚未播放视频</span><button id="locate-current" disabled>定位当前</button><button id="follow-current" aria-pressed="true" title="切换视频时自动定位；手动浏览后暂停跟随">跟随开</button></div>
+      <div class="search-toolbar"><label class="search-field"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="search" type="search" placeholder="搜索文件名、编号或关键词" aria-label="搜索视频" autocomplete="off"></label><button id="locate-current" title="定位当前视频（⌘L）" aria-label="定位当前" disabled>定位</button></div>
       <div id="locate-notice" class="locate-notice" role="status" hidden><span id="locate-hint"></span><button id="reveal-current">显示当前视频</button><button id="restore-query" hidden>恢复筛选</button></div>
-      <label class="search-field"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="search" type="search" placeholder="搜索文件名、编号或多个关键词" aria-label="搜索视频" autocomplete="off"></label>
       <div class="segments" role="tablist" aria-label="观看状态筛选">
         <button role="tab" data-filter="all" aria-selected="true">全部</button>
         <button role="tab" data-filter="completed" aria-selected="false">已完成</button>
         <button role="tab" data-filter="watching" aria-selected="false">观看中</button>
         <button role="tab" data-filter="unwatched" aria-selected="false">未观看</button>
       </div>
-      <div class="list-toolbar"><span id="list-count">0 个视频</span><button id="previous-unfinished" title="选择上一个未完成视频，回车播放" aria-label="上一个未完成视频">↑</button><button id="next-unfinished" title="选择下一个未完成视频，回车播放" aria-label="下一个未完成视频">↓</button><button id="jump-number" title="按文件名开头的编号定位（⌘J）">编号</button><label><span class="sr-only">列表密度</span><select id="density" aria-label="列表密度"><option value="comfortable">舒适</option><option value="compact">紧凑</option></select></label><label><span class="sr-only">排序方式</span><select id="sort" aria-label="排序方式"><option value="name">文件名</option><option value="progress">观看进度</option><option value="recent">最近观看</option></select></label></div>
+      <div id="stats-panel" hidden>
+      <div class="stats" aria-label="文件夹统计">
+        <div><span>已完成</span><strong id="completed">0<small>/0</small></strong></div>
+        <div><span>观看中</span><strong id="watching">0</strong></div>
+        <div><span>完成率</span><strong id="rate">0<small>%</small></strong></div>
+      </div>
+      <div class="overall-track"><div id="overall-progress"></div></div>
+      </div>
       <form id="jump-form" class="jump-form" hidden><label for="video-number">文件名编号</label><input id="video-number" inputmode="numeric" autocomplete="off" placeholder="例如 058" aria-label="文件名编号"><button type="submit">定位</button><button id="cancel-jump" type="button" aria-label="关闭编号定位">×</button></form>
       <div id="navigation-message" class="navigation-message" role="status" hidden></div>
     </header>
+    <section id="settings-panel" class="settings-panel" role="region" aria-label="列表与数据设置" hidden>
+      <div class="settings-heading"><strong>列表与数据设置</strong><button id="settings-close" class="icon-button" aria-label="关闭设置">×</button></div>
+      <div class="settings-content">
+        <label>文件夹 <select id="folder" aria-label="文件夹" title="切换文件夹"><option>尚未打开文件夹</option></select></label>
+        <label>排序方式 <select id="sort" aria-label="排序方式"><option value="name">文件名</option><option value="progress">观看进度</option><option value="recent">最近观看</option></select></label>
+        <label>列表密度 <select id="density" aria-label="列表密度"><option value="comfortable">舒适</option><option value="compact">紧凑</option></select></label>
+        <label>显示文件夹统计 <input id="show-stats" type="checkbox"></label>
+        <div class="settings-actions"><button id="previous-unfinished" title="选择上一个未完成视频，回车播放" aria-label="上一个未完成视频">↑ 未完成</button><button id="next-unfinished" title="选择下一个未完成视频，回车播放" aria-label="下一个未完成视频">↓ 未完成</button><button id="jump-number" title="按文件名编号定位（⌘J）">编号定位</button></div>
+        <div class="current-toolbar"><span id="current-name">尚未播放视频</span><button id="follow-current" aria-pressed="true" title="切换视频时自动定位；手动浏览后暂停跟随">跟随开</button></div>
+        <p id="continue-hint">打开视频文件夹，开始记录观看进度</p>
+        <div class="settings-actions"><button id="refresh">刷新文件夹</button><button id="detach" aria-label="打开独立窗口">独立窗口 ↗</button></div>
+        <hr>
+        <label>自动完成阈值 <select id="threshold"><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="0.95">95%</option><option value="1">100%</option></select></label>
+        <p>按历史最远播放位置判断完成。普通打开由 IINA 恢复进度；“继续观看”使用本插件的记录。</p>
+        <label>自动保存间隔 <select id="save-interval"><option value="5">5 秒（默认）</option><option value="15">15 秒</option><option value="30">30 秒</option><option value="60">60 秒</option></select></label>
+        <p id="save-hint">仅有变化时写入。暂停、切换和手动操作立即保存；异常退出可能丢失最近约 5 秒的进度。</p>
+        <button id="reveal-data">在 Finder 中显示记录</button>
+      </div>
+    </section>
     <div id="notice" class="notice" role="status" hidden></div>
     <section id="list" class="video-list" role="listbox" aria-label="视频列表，使用方向键选择，回车播放，空格播放或暂停" tabindex="0"><div id="list-content"></div></section>
     <div id="empty" class="empty" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="5" y="9" width="30" height="23" rx="4"/><path d="m17 16 9 5-9 5z"/></svg><strong id="empty-title">还没有视频</strong><p id="empty-description">在 IINA 中打开本地视频或文件夹，<br>观看记录会自动出现在这里。</p></div>
     <footer>
-      <div id="selection" class="selection" hidden>
-        <div class="selection-meta"><span>选中视频</span><strong id="selected-percent">0%</strong></div>
-        <div id="selected-name" class="selected-name"></div>
+      <details id="selection" class="selection" hidden>
+        <summary aria-label="选中视频详情"><span class="selection-label">选中</span><span id="selected-name" class="selected-name"></span><span id="selected-status"></span></summary>
+        <div class="selection-content">
         <div id="selected-track" class="progress-track selection-track" title="浅色为历史最远位置，实色和圆点为最后位置；不代表实际观看覆盖率"><div class="progress-history"></div><div class="progress-position"></div><div class="progress-thumb"></div><input id="selected-seek" type="range" min="0" max="1" step="1" aria-label="调整选中视频的播放位置" disabled></div>
         <div class="selection-detail"><span id="selected-position"></span><span id="selected-source"></span></div>
         <div class="actions"><button id="play-selected">播放视频</button><button id="complete-selected">标记完成</button><button id="reset-selected" class="muted-button">重置</button></div>
         <details id="video-details"><summary>视频详情</summary><dl><dt>分辨率</dt><dd id="selected-resolution">播放后获取</dd><dt>视频编码</dt><dd id="selected-codec">—</dd><dt>实际观看</dt><dd id="selected-watched">0:00</dd><dt>播放次数</dt><dd id="selected-plays">0 次</dd><dt>最近观看</dt><dd id="selected-recent">尚未观看</dd></dl><div id="selected-path" class="file-path"></div><button id="reveal-file">在 Finder 中显示视频</button><p class="progress-legend">浅色进度：历史最远位置；实色和圆点：最后位置。拖动仅预览，松开跳转；不代表实际观看覆盖率。</p></details>
-      </div>
-      <details id="settings"><summary>设置与数据</summary><div class="settings-content"><label>自动完成阈值 <select id="threshold"><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="0.95">95%</option><option value="1">100%</option></select></label><p>按历史最远播放位置判断完成。普通打开由 IINA 恢复进度；“继续观看”使用本插件的记录。</p><label>自动保存间隔 <select id="save-interval"><option value="5">5 秒（默认）</option><option value="15">15 秒</option><option value="30">30 秒</option><option value="60">60 秒</option></select></label><p id="save-hint">仅有变化时写入。暂停、切换和手动操作立即保存；异常退出可能丢失最近约 5 秒的进度。</p><button id="reveal-data">在 Finder 中显示记录</button></div></details>
-      <div class="storage-line"><span id="storage-status" role="status">正在连接观看记录…</span><span id="preview-label" hidden>交互预览</span><span class="local-label">仅保存在本机</span></div>
+        </div>
+      </details>
+      <div class="storage-line"><span id="storage-status" role="status" title="观看记录仅保存在本机">正在连接观看记录…</span><span id="preview-label" hidden>交互预览</span></div>
     </footer>
   </main>
 </body>

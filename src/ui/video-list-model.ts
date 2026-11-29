@@ -1,4 +1,5 @@
 import type { VideoRecord, WatchStatus } from "../models/video-record";
+import { formatTime } from "./progress-presentation";
 
 export type VideoFilter = "all" | WatchStatus;
 export type VideoSort = "name" | "progress" | "recent";
@@ -12,6 +13,7 @@ export class VideoListModel {
   fullSorts = 0;
   orderRevision = 0;
   navigationRevision = 0;
+  timeCharacters = 5;
   moves = 0;
   private orderedIds?: string[];
   private positions = new Map<string, number>();
@@ -30,8 +32,8 @@ export class VideoListModel {
     this.records.clear();
     this.names.clear();
     for (const record of records) this.records.set(record.id, record);
-    this.completed = 0; this.watching = 0;
-    for (const record of this.records.values()) this.count(record, 1);
+    this.completed = 0; this.watching = 0; this.timeCharacters = 5;
+    for (const record of this.records.values()) { this.count(record, 1); this.measureTime(record); }
     this.findContinue(); this.rebuild();
   }
   setQuery(filter: VideoFilter, search: string, sort: VideoSort): void {
@@ -48,6 +50,7 @@ export class VideoListModel {
       if (!old || old === record) continue;
       const wasVisible = this.matches(old), isVisible = this.matches(record);
       this.records.set(record.id, record);
+      this.measureTime(record);
       if (old.status !== record.status) { this.count(old, -1); this.count(record, 1); this.navigationRevision++; }
       if (record.id === this.continueId) {
         if (record.status === "completed" || record.lastPlayedAt < old.lastPlayedAt || record.fileName !== old.fileName) this.findContinue();
@@ -101,6 +104,9 @@ export class VideoListModel {
   private count(record: VideoRecord, delta: number): void {
     if (record.status === "completed") this.completed += delta;
     if (record.status === "watching") this.watching += delta;
+  }
+  private measureTime(record: VideoRecord): void {
+    this.timeCharacters = Math.max(this.timeCharacters, formatTime(record.duration).length, formatTime(record.position).length);
   }
   private rebuild(): void {
     if (!this.orderedIds) {

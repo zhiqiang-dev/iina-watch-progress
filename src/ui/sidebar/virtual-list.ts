@@ -8,7 +8,7 @@ const OVERSCAN = 3;
 interface Row {
   element: HTMLDivElement; button: HTMLButtonElement; title: HTMLDivElement; badge: HTMLSpanElement;
   position: HTMLSpanElement; track: HTMLDivElement; seek: HTMLInputElement;
-  status: HTMLSpanElement; signature: string;
+  duration: HTMLSpanElement; icon: SVGPathElement; signature: string;
 }
 export interface PlaybackView { selectedId?: string; activeId?: string; paused: boolean; }
 
@@ -55,9 +55,9 @@ export class VirtualVideoList {
     if (!row || !record) return;
     row.track.dataset.jumping = "true";
     row.track.style.setProperty("--position", `${positionRatio(position, record.duration) * 100}%`);
-    row.position.textContent = `${formatTime(position)} / ${formatTime(record.duration, true)}`;
+    row.position.textContent = formatTime(position);
     row.position.title = `最后位置 ${formatTime(position)} / ${formatTime(record.duration, true)} · ${remainingTime(position, record.duration)}`;
-    row.seek.setAttribute("aria-valuetext", `${formatTime(position)} / ${formatTime(record.duration)}`);
+    row.seek.setAttribute("aria-valuetext", `${formatTime(position)} / ${formatTime(record.duration, true)}`);
   }
   private schedule(): void {
     if (!this.visible || this.frame !== undefined) return;
@@ -66,6 +66,7 @@ export class VirtualVideoList {
   private render(): void {
     this.metrics.frames++;
     const ids = this.model.ids, height = `${ids.length * this.rowHeight}px`;
+    this.content.style.setProperty("--time-chars", String(this.model.timeCharacters));
     if (this.content.style.height !== height) this.content.style.height = height;
     const visible = Math.ceil(this.viewport.clientHeight / this.rowHeight);
     const first = Math.max(0, Math.min(ids.length - visible, Math.floor(this.viewport.scrollTop / this.rowHeight)));
@@ -95,6 +96,8 @@ export class VirtualVideoList {
     const element = document.createElement("div"); element.className = "video-row";
     element.id = `video-row-${this.nextRow++}`; element.dataset.id = id; element.setAttribute("role", "option");
     const button = document.createElement("button"); button.className = "row-icon"; button.type = "button"; button.tabIndex = -1;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "path"); svg.append(icon); button.append(svg);
     const body = document.createElement("div"); body.className = "row-content";
     const heading = document.createElement("div"); heading.className = "row-heading";
     const title = document.createElement("div"); title.className = "row-title";
@@ -106,9 +109,9 @@ export class VirtualVideoList {
       const layer = document.createElement("div"); layer.className = name; track.append(layer);
     }
     const seek = document.createElement("input"); seek.type = "range"; seek.className = "row-seek"; seek.min = "0"; seek.step = "1"; seek.tabIndex = -1; track.append(seek);
-    const status = document.createElement("span"); status.className = "row-status";
-    bottom.append(position, track, status); body.append(heading, bottom); element.append(button, body);
-    return { element, button, title, badge, position, track, seek, status, signature: "" };
+    const duration = document.createElement("span"); duration.className = "row-duration";
+    bottom.append(position, track, duration); body.append(heading, bottom); element.append(button, body);
+    return { element, button, title, badge, position, track, seek, duration, icon, signature: "" };
   }
   private patch(row: Row, record: VideoRecord, index: number, total: number): void {
     const active = this.flags.activeId === record.id, selected = this.flags.selectedId === record.id;
@@ -120,7 +123,9 @@ export class VirtualVideoList {
     row.element.dataset.status = record.status; row.element.dataset.active = String(active);
     row.element.setAttribute("aria-selected", String(selected)); row.element.setAttribute("aria-posinset", String(index + 1)); row.element.setAttribute("aria-setsize", String(total));
     row.element.title = `${record.filePath}\n${progressDescription(record)}${record.lastPlayedAt ? `\n上次观看 ${new Date(record.lastPlayedAt).toLocaleString()}` : ""}`;
-    row.title.textContent = record.fileName; row.badge.textContent = active ? this.flags.paused ? "已暂停" : "播放中" : "";
+    row.title.textContent = record.fileName;
+    row.badge.textContent = active ? this.flags.paused ? "已暂停" : "播放中" : record.status === "completed" ? "已完成" : record.status === "watching" ? "观看中" : "未观看";
+    row.duration.textContent = formatTime(record.duration, true); row.duration.title = `总时长 ${formatTime(record.duration, true)}`;
     row.track.style.setProperty("--history", `${percent}%`); row.track.title = progressDescription(record);
     const jumping = Math.abs(record.position - Number(row.seek.value)) > 3 || row.seek.max !== String(Math.max(1, record.duration));
     row.seek.max = String(Math.max(1, record.duration)); row.seek.value = String(record.position);
@@ -129,9 +134,8 @@ export class VirtualVideoList {
     row.seek.title = active && record.duration > 0 ? "拖动预览，松开跳转" : "播放此视频后可调整位置";
     this.previewPosition(record.id, record.position);
     row.track.dataset.jumping = String(jumping);
-    row.status.textContent = record.status === "completed" ? "已完成" : record.status === "unwatched" ? "未观看" : `${percent}%`;
     const pause = active && !this.flags.paused;
-    row.button.textContent = active ? pause ? "Ⅱ" : "▶" : record.status === "completed" ? "✓" : String(index + 1).padStart(2, "0");
+    row.icon.setAttribute("d", pause ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M7 4 21 12 7 20z");
     row.button.title = pause ? "暂停" : "播放"; row.button.setAttribute("aria-label", `${pause ? "暂停" : "播放"} ${record.fileName}`);
     row.button.setAttribute("aria-pressed", String(pause));
   }

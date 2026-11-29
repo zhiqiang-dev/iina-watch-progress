@@ -38,11 +38,19 @@ let filter: VideoFilter = "all", search = "", sort: VideoSort = "name", folderKe
 let density: BrowseState["density"] = "comfortable";
 const mediaCache = new Map<string, MediaInfo>();
 let scrubbing: { id: string; position: number } | undefined;
-const browseStore = new BrowseStateStore((() => { try { return window.localStorage; } catch { return undefined; } })());
+const browserStorage = (() => { try { return window.localStorage; } catch { return undefined; } })();
+const browseStore = new BrowseStateStore(browserStorage);
 let follow = true, lastActiveId: string | undefined, pendingFollow: string | undefined, locateRequested = false;
 let pendingRestore: BrowseState | undefined, rememberTimer: number | undefined;
 let locateBlocked = false, revealedQuery: { filter: VideoFilter; search: string; sort: VideoSort } | undefined;
 const searchInput = new SearchInput(() => updateQuery());
+try { el<HTMLInputElement>("show-stats").checked = JSON.parse(browserStorage?.getItem("watch-progress:display:v1") ?? "null")?.showStats === true; }
+catch { /* Display preferences must never block playback or record loading. */ }
+el("stats-panel").hidden = !el<HTMLInputElement>("show-stats").checked;
+function setSettings(open: boolean, restoreFocus = false): void {
+  el("settings-panel").hidden = !open; el("settings-toggle").setAttribute("aria-expanded", String(open));
+  if (open) el("settings-close").focus(); else if (restoreFocus) el("settings-toggle").focus();
+}
 function rememberNow(): void {
   if (rememberTimer !== undefined) window.clearTimeout(rememberTimer); rememberTimer = undefined;
   if (!state?.selectedFolder || !model.total || pendingRestore) return;
@@ -80,7 +88,7 @@ function pauseFollow(): void {
 }
 function locateCurrent(explicit = true): void {
   const id = state?.activeId; if (!id) return;
-  if (explicit) follow = true;
+  if (explicit) { follow = true; setSettings(false); }
   if (!model.records.has(id)) { locateRequested = true; send({ type: "locate-current" }); return; }
   const index = model.indexOf(id);
   if (index < 0) { locateBlocked = true; renderNavigation(); return; }
@@ -90,12 +98,14 @@ function send(action: UIAction): void { window.iina?.postMessage(MSG.action, act
 function updateRows(changedIds?: string[]): void { virtual.update({ selectedId, activeId: state?.activeId, paused: state?.paused ?? true }, changedIds); }
 function renderSelection(): void {
   const record = selectedId ? model.records.get(selectedId) : undefined;
-  if (!changedSection("Selection", [record, state?.activeId, state?.storage.readOnly, selectedId ? mediaCache.get(selectedId) : undefined, !!scrubbing])) return;
+  const expanded = el<HTMLDetailsElement>("selection").open;
+  if (!changedSection("Selection", [record, state?.activeId, state?.storage.readOnly, selectedId ? mediaCache.get(selectedId) : undefined, !!scrubbing, expanded])) return;
   el("selection").hidden = !record;
   if (!record) return;
   const percent = Math.floor(record.progress * 100);
   text("selected-name", record.fileName); el("selected-name").title = record.filePath;
-  text("selected-percent", record.status === "completed" ? "已完成" : `最远 ${percent}%`);
+  text("selected-status", record.status === "completed" ? "已完成" : record.status === "watching" ? "观看中" : "未观看");
+  if (!expanded) return;
   const seek = el<HTMLInputElement>("selected-seek");
   if (scrubbing?.id !== record.id) {
     el("selected-track").dataset.jumping = String(Math.abs(record.position - Number(seek.value)) > 3);
@@ -140,6 +150,7 @@ function renderContinue(): void {
   disable("continue", !latest);
   text("continue-label", latest?.lastPlayedAt ? "继续观看" : latest ? "开始观看" : model.total ? "全部已看完" : "继续观看");
   text("continue-hint", latest ? `${latest.fileName}${latest.position > 0 ? ` · ${time(latest.position)}` : ""}` : model.total ? "这个文件夹的所有视频均已完成" : "打开视频文件夹，开始记录观看进度");
+  el("continue").title = el("continue-hint").textContent ?? "";
 }
 function renderStorage(): void {
   if (!state) return;
@@ -158,6 +169,7 @@ function renderListState(): void {
   const count = model.ids.length;
   if (!changedSection("ListState", [count, model.total])) return;
   text("list-count", `${count} 个视频${count !== model.total ? ` / 共 ${model.total} 个` : ""}`);
+  el("list-count").title = el("list-count").textContent ?? "";
   list.hidden = count === 0; el("empty").hidden = count > 0;
   text("empty-title", model.total ? "没有匹配的视频" : "还没有视频");
   text("empty-description", model.total ? "试试其他文件名，或切换观看状态。" : "在 IINA 中打开本地视频或文件夹，观看记录会自动出现在这里。");
@@ -323,6 +335,7 @@ document.addEventListener("pointermove", event => {
 });
 function navigationMessage(message = ""): void { text("navigation-message", message); el("navigation-message").hidden = !message; }
 function selectLocated(id: string): void {
+  setSettings(false);
   pauseFollow();
   if (model.indexOf(id) < 0) {
     revealedQuery ??= { filter, search, sort }; filter = "all"; search = ""; updateQuery(false);
@@ -336,6 +349,7 @@ function selectUnfinished(direction: -1 | 1): void {
 }
 function showNumberJump(): void {
   if (!model.total) return;
+  setSettings(false);
   el("jump-form").hidden = false; const input = el<HTMLInputElement>("video-number"); input.focus(); input.select();
 }
 el("previous-unfinished").addEventListener("click", () => selectUnfinished(-1));
@@ -353,6 +367,7 @@ el("jump-form").addEventListener("submit", event => {
 });
 document.addEventListener("keydown", event => {
   if (event.isComposing || event.altKey) return;
+  if (event.key === "Escape" && !el("settings-panel").hidden) { event.preventDefault(); setSettings(false, true); return; }
   if ((event.metaKey || event.ctrlKey) && !event.shiftKey) {
     const key = event.key.toLowerCase();
     if (!["f", "l", "j"].includes(key)) return;
@@ -378,14 +393,26 @@ el("continue").addEventListener("click", () => { if (model.continueRecord) send(
 el("play-selected").addEventListener("click", () => { if (selectedId) send({ type: "play", id: selectedId }); });
 el("complete-selected").addEventListener("click", () => { if (selectedId) send({ type: "complete", id: selectedId }); });
 el("reset-selected").addEventListener("click", () => { if (selectedId) send({ type: "reset", id: selectedId }); });
-el("folder").addEventListener("change", event => send({ type: "folder", path: (event.target as HTMLSelectElement).value }));
+el("folder").addEventListener("change", event => { setSettings(false); send({ type: "folder", path: (event.target as HTMLSelectElement).value }); });
 el("threshold").addEventListener("change", event => send({ type: "threshold", value: Number((event.target as HTMLSelectElement).value) }));
 el("save-interval").addEventListener("change", event => send({ type: "save-interval", value: Number((event.target as HTMLSelectElement).value) }));
-el("refresh").addEventListener("click", () => send({ type: "refresh" }));
-el("detach").addEventListener("click", () => send({ type: "detach" }));
+el("refresh").addEventListener("click", () => { setSettings(false); send({ type: "refresh" }); });
+el("detach").addEventListener("click", () => { setSettings(false); send({ type: "detach" }); });
 el("reveal-data").addEventListener("click", () => send({ type: "reveal-data" }));
 el("reveal-file").addEventListener("click", () => { if (selectedId) send({ type: "reveal-file", id: selectedId }); });
 el("video-details").addEventListener("toggle", () => { if (el<HTMLDetailsElement>("video-details").open) renderDetails(); });
+el("selection").addEventListener("toggle", renderSelection);
+el("settings-toggle").addEventListener("click", () => setSettings(el("settings-panel").hidden));
+el("settings-close").addEventListener("click", () => setSettings(false, true));
+document.addEventListener("click", event => {
+  const target = event.target as Node;
+  if (!el("settings-panel").hidden && !el("settings-panel").contains(target) && !el("settings-toggle").contains(target)) setSettings(false);
+});
+el("show-stats").addEventListener("change", () => {
+  const showStats = el<HTMLInputElement>("show-stats").checked;
+  el("stats-panel").hidden = !showStats;
+  try { browserStorage?.setItem("watch-progress:display:v1", JSON.stringify({ showStats })); } catch { /* Keep session-only state. */ }
+});
 if (window.wpPreview) el("preview-label").hidden = false;
 document.addEventListener("visibilitychange", () => {
   virtual.setVisible(!document.hidden);
