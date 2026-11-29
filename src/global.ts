@@ -60,10 +60,14 @@ on(MSG.disconnect, (_data, player) => coordinator.disconnect(player, Date.now())
 let autosaveTimer: string | undefined;
 function scheduleAutosave(): void {
   if (autosaveTimer) clearInterval(autosaveTimer);
+  autosaveTimer = undefined;
+  if (repository.storage.state.readOnly) return;
   autosaveTimer = setInterval(() => {
-    if (repository.storage.state.dirty) {
-      repository.flush(Date.now());
-      coordinator.publishAll();
+    const state = repository.storage.state;
+    if (state.dirty) {
+      const previousError = state.error, previousRetry = state.nextRetryAt;
+      const saved = repository.flush(Date.now());
+      if (saved || state.error !== previousError || state.nextRetryAt !== previousRetry) coordinator.publishAll();
     }
   }, (repository.data.settings.saveIntervalSeconds ?? DEFAULT_SAVE_INTERVAL) * 1000);
 }

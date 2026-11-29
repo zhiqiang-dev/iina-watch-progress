@@ -10,6 +10,7 @@ export interface StorageState {
   dirty: boolean;
   recovered: boolean;
   lastSavedAt: number;
+  nextRetryAt?: number;
   error?: string;
 }
 export const SNAPSHOT_PATHS = ["@data/records.json", "@data/records.backup.json"] as const;
@@ -19,6 +20,8 @@ export class JsonStorage {
   readonly state: StorageState = { readOnly: false, dirty: false, recovered: false, lastSavedAt: 0 };
   private revision = 0;
   private activeSlot = -1;
+  private failures = 0;
+  private failedAt = 0;
 
   constructor(private readonly file: FilePort) {}
 
@@ -52,6 +55,7 @@ export class JsonStorage {
 
   save(payload: RecordsPayload, now: number): boolean {
     if (this.state.readOnly || !this.state.dirty) return false;
+    if (this.state.nextRetryAt !== undefined && now >= this.failedAt && now < this.state.nextRetryAt) return false;
     const nextSlot = this.activeSlot === 0 ? 1 : 0;
     const path = SNAPSHOT_PATHS[nextSlot]!;
     try {
@@ -67,9 +71,14 @@ export class JsonStorage {
       this.state.lastSavedAt = now;
       this.state.dirty = false;
       this.state.error = undefined;
+      this.state.nextRetryAt = undefined;
+      this.failures = 0;
       return true;
     } catch (error) {
-      this.state.error = `观看记录保存失败，将自动重试：${String(error)}`;
+      const delay = Math.min(60_000, 5000 * 2 ** Math.min(this.failures++, 4));
+      this.failedAt = now;
+      this.state.nextRetryAt = now + delay;
+      this.state.error = `观看记录保存失败，重试间隔 ${delay / 1000} 秒：${String(error)}`;
       return false;
     }
   }

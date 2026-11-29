@@ -13,8 +13,8 @@ beforeAll(async () => {
   [globalCode, mainCode] = await Promise.all([bundle("src/global.ts"), bundle("src/main.ts")]);
 });
 
-function runtime(options: { loadEvents?: boolean; unavailableFolder?: string } = {}) {
-  const files = new Map<string, string>();
+function runtime(options: { loadEvents?: boolean; unavailableFolder?: string; initialFiles?: [string, string][]; failWrites?: boolean } = {}) {
+  const files = new Map<string, string>(options.initialFiles);
   const globalHandlers = new Map<string, (data: unknown, player: string) => void>();
   const childHandlers = new Map<string, (data: unknown) => void>();
   const events = new Map<string, () => void>();
@@ -49,7 +49,7 @@ function runtime(options: { loadEvents?: boolean; unavailableFolder?: string } =
   const fileAPI = {
     exists: (path: string) => path.startsWith("/Course/") || files.has(path),
     read: (path: string) => files.get(path),
-    write: (path: string, text: string) => { writes++; files.set(path, text); },
+    write: (path: string, text: string) => { writes++; if (options.failWrites) throw new Error("Disk full"); files.set(path, text); },
     list: (path: string) => {
       scans.push(path); if (path === options.unavailableFolder) throw new Error("Folder offline");
       return ["01.mp4", "02.mp4", "03.mp4"].map(filename => ({ filename, path: `/${filename}`, isDir: false }));
@@ -136,6 +136,17 @@ function runtime(options: { loadEvents?: boolean; unavailableFolder?: string } =
 }
 
 describe("bundled IINA main/global integration", () => {
+  it("does not schedule writes in read-only mode or broadcast unchanged failed retries", () => {
+    const protectedApp = runtime({ initialFiles: [["@data/records.json", "bad"]] });
+    expect(protectedApp.state().storage.readOnly).toBe(true);
+    expect(protectedApp.autosaves.size).toBe(0);
+    protectedApp.checkpoint(); expect(protectedApp.writes()).toBe(0);
+    const app = runtime({ failWrites: true });
+    app.checkpoint(); const messages = app.viewMessages.length, writes = app.writes();
+    expect(app.state().storage.error).toContain("重试间隔");
+    app.checkpoint(); app.checkpoint();
+    expect(app.writes()).toBe(writes); expect(app.viewMessages).toHaveLength(messages);
+  });
   it("reattaches the sidebar when a closed player is reused for another file", () => {
     const app = runtime(); expect(app.viewLoads()).toBe(1);
     app.fire("iina.window-will-close");

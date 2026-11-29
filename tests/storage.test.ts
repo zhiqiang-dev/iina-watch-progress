@@ -80,7 +80,8 @@ describe("verified alternating snapshots", () => {
     expect(Object.keys(restored.data.videos)).toHaveLength(1);
     expect(restored.storage.state.recovered).toBe(true);
     files.truncateWrite = false;
-    expect(repo.flush(3000)).toBe(true);
+    expect(repo.flush(3000)).toBe(false);
+    expect(repo.flush(7000)).toBe(true);
     expect(Object.keys(repository(files).data.videos)).toHaveLength(2);
   });
   it("retains dirty state on disk failure and retries", () => {
@@ -91,8 +92,36 @@ describe("verified alternating snapshots", () => {
     expect(repo.flush(100)).toBe(false);
     expect(repo.storage.state.error).toContain("保存失败");
     files.failWrite = false;
-    expect(repo.flush(200)).toBe(true);
+    expect(repo.flush(200)).toBe(false);
+    expect(files.writes).toBe(1);
+    expect(repo.flush(5100)).toBe(true);
     expect(repo.storage.state.error).toBeUndefined();
+    expect(repo.storage.state.nextRetryAt).toBeUndefined();
+  });
+  it("backs off every save route up to 60 seconds and resets after recovery", () => {
+    const files = new MemoryFiles(), repo = repository(files);
+    repo.ensure("/Course/01.mp4", 1); files.failWrite = true;
+    let now = 100;
+    for (const delay of [5000, 10000, 20000, 40000, 60000, 60000]) {
+      const writes = files.writes;
+      expect(repo.flush(now)).toBe(false);
+      expect(repo.storage.state.nextRetryAt).toBe(now + delay);
+      for (let offset = 1; offset < delay; offset += 1000) repo.flush(now + offset);
+      expect(files.writes).toBe(writes + 1);
+      expect(repo.storage.state.dirty).toBe(true);
+      now += delay;
+    }
+    files.failWrite = false;
+    expect(repo.flush(now)).toBe(true);
+    repo.ensure("/Course/02.mp4", now); files.failWrite = true;
+    repo.flush(now + 1);
+    expect(repo.storage.state.nextRetryAt).toBe(now + 5001);
+  });
+  it("does not leave retries stuck when the system clock moves backwards", () => {
+    const files = new MemoryFiles(), repo = repository(files);
+    repo.ensure("/Course/01.mp4", 1); files.failWrite = true; repo.flush(10000);
+    files.failWrite = false;
+    expect(repo.flush(9000)).toBe(true);
   });
   it("never overwrites both unreadable snapshots", () => {
     const files = new MemoryFiles();
