@@ -15,6 +15,7 @@ export class VideoListModel {
   navigationRevision = 0;
   timeCharacters = 5;
   moves = 0;
+  indexUpdates = 0;
   private orderedIds?: string[];
   private positions = new Map<string, number>();
   private names = new Map<string, { source: string; normalized: string }>();
@@ -76,7 +77,8 @@ export class VideoListModel {
         insertedIndex = low; this.ids.splice(low, 0, record.id);
       }
       const from = previousIndex < 0 ? insertedIndex : Math.min(previousIndex, insertedIndex);
-      for (let index = from; index < this.ids.length; index++) this.positions.set(this.ids[index]!, index);
+      const through = wasVisible && isVisible && previousIndex >= 0 ? Math.max(previousIndex, insertedIndex) : this.ids.length - 1;
+      for (let index = from; index <= through; index++) { this.positions.set(this.ids[index]!, index); this.indexUpdates++; }
       this.orderRevision++; this.navigationRevision++; this.moves++;
     }
   }
@@ -114,6 +116,6 @@ export class VideoListModel {
       this.orderedIds = [...this.records.values()].sort((a, b) => this.compare(a, b)).map(record => record.id);
     }
     this.ids = this.orderedIds.filter(id => this.matches(this.records.get(id)!));
-    this.positions.clear(); this.ids.forEach((id, index) => this.positions.set(id, index)); this.orderRevision++; this.navigationRevision++;
+    this.positions.clear(); this.ids.forEach((id, index) => { this.positions.set(id, index); this.indexUpdates++; }); this.orderRevision++; this.navigationRevision++;
   }
 }

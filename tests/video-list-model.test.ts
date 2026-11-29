@@ -16,6 +16,17 @@ function reference(records: VideoRecord[], filter: VideoFilter, search: string, 
       collator.compare(a.fileName, b.fileName) || a.id.localeCompare(b.id)).map(record => record.id);
 }
 describe("incremental video list", () => {
+  it("updates only the shifted interval for adjacent moves in a ten-thousand-item list", () => {
+    const records = fixture(10000).map((record, index) => ({ ...record, progress: index / 20000 }));
+    const model = new VideoListModel(); model.replace(records); model.setQuery("all", "", "progress");
+    const moving = model.records.get(model.ids[5]!)!, before = model.indexUpdates;
+    const progress = (model.records.get(model.ids[3]!)!.progress + model.records.get(model.ids[4]!)!.progress) / 2;
+    model.apply([{ ...moving, progress }]); expect(model.indexOf(moving.id)).toBe(4);
+    expect(model.indexUpdates - before).toBe(2);
+    model.apply([moving]); expect(model.indexOf(moving.id)).toBe(5); expect(model.indexUpdates - before).toBe(4);
+    model.ids.forEach((id, index) => expect(model.indexOf(id)).toBe(index));
+    expect(model.ids).toEqual(reference([...model.records.values()], "all", "", "progress"));
+  });
   it("uses a common time-column width across visible and hidden videos, including hours and unknown durations", () => {
     const records = fixture(1000), model = new VideoListModel();
     records[999] = { ...records[999]!, duration: 3661 };

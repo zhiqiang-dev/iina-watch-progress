@@ -91,6 +91,7 @@ export class VirtualVideoList {
       this.viewport.dataset.created = String(this.metrics.created); this.viewport.dataset.patched = String(this.metrics.patched);
       this.viewport.dataset.frames = String(this.metrics.frames); this.viewport.dataset.sorts = String(this.model.fullSorts);
       this.viewport.dataset.moves = String(this.model.moves);
+      this.viewport.dataset.indexUpdates = String(this.model.indexUpdates);
     }
   }
   private createRow(id: string): Row {
