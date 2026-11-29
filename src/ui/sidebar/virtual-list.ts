@@ -1,6 +1,6 @@
 import type { VideoRecord } from "../../models/video-record";
 import type { VideoListModel } from "../video-list-model";
-import { formatTime, positionRatio, remainingTime, progressDescription } from "../progress-presentation";
+import { formatTime, formatRowTime, positionRatio, remainingTime, progressDescription } from "../progress-presentation";
 export { formatTime } from "../progress-presentation";
 
 export const ROW_HEIGHT = 60, COMPACT_ROW_HEIGHT = 48;
@@ -17,6 +17,7 @@ export class VirtualVideoList {
   private rows = new Map<string, Row>();
   private frame?: number;
   private nextRow = 0;
+  private timeCharacters = 0;
   private visible = !document.hidden;
   private flags: PlaybackView = { paused: true };
   private readonly resize: ResizeObserver;
@@ -29,7 +30,7 @@ export class VirtualVideoList {
   update(flags: PlaybackView, changedIds?: string[]): void {
     const flagsChanged = flags.selectedId !== this.flags.selectedId || flags.activeId !== this.flags.activeId || flags.paused !== this.flags.paused;
     this.flags = flags;
-    if (flagsChanged || changedIds === undefined || changedIds.some(id => this.rows.has(id))) this.schedule();
+    if (flagsChanged || this.timeCharacters !== this.model.timeCharacters || changedIds === undefined || changedIds.some(id => this.rows.has(id))) this.schedule();
   }
   setVisible(visible: boolean): void {
     this.visible = visible;
@@ -55,7 +56,7 @@ export class VirtualVideoList {
     if (!row || !record) return;
     row.track.dataset.jumping = "true";
     row.track.style.setProperty("--position", `${positionRatio(position, record.duration) * 100}%`);
-    row.position.textContent = formatTime(position);
+    row.position.textContent = formatRowTime(position, this.model.timeCharacters);
     row.position.title = `最后位置 ${formatTime(position)} / ${formatTime(record.duration, true)} · ${remainingTime(position, record.duration)}`;
     row.seek.setAttribute("aria-valuetext", `${formatTime(position)} / ${formatTime(record.duration, true)}`);
   }
@@ -66,6 +67,7 @@ export class VirtualVideoList {
   private render(): void {
     this.metrics.frames++;
     const ids = this.model.ids, height = `${ids.length * this.rowHeight}px`;
+    this.timeCharacters = this.model.timeCharacters;
     this.content.style.setProperty("--time-chars", String(this.model.timeCharacters));
     if (this.content.style.height !== height) this.content.style.height = height;
     const visible = Math.ceil(this.viewport.clientHeight / this.rowHeight);
@@ -116,7 +118,7 @@ export class VirtualVideoList {
   private patch(row: Row, record: VideoRecord, index: number, total: number): void {
     const active = this.flags.activeId === record.id, selected = this.flags.selectedId === record.id;
     const percent = Math.floor(record.progress * 100);
-    const signature = JSON.stringify([record.fileName, record.duration, percent, Math.floor(record.position), record.lastPlayedAt, record.status, active, selected, active && this.flags.paused, index, total, this.rowHeight]);
+    const signature = JSON.stringify([record.fileName, record.duration, percent, Math.floor(record.position), record.lastPlayedAt, record.status, active, selected, active && this.flags.paused, index, total, this.rowHeight, this.timeCharacters]);
     if (signature === row.signature || row.seek.dataset.scrubbing === "true") return;
     row.signature = signature; this.metrics.patched++;
     row.element.style.top = `${index * this.rowHeight}px`; row.element.style.height = `${this.rowHeight}px`;
@@ -125,7 +127,7 @@ export class VirtualVideoList {
     row.element.title = `${record.filePath}\n${progressDescription(record)}${record.lastPlayedAt ? `\n上次观看 ${new Date(record.lastPlayedAt).toLocaleString()}` : ""}`;
     row.title.textContent = record.fileName;
     row.badge.textContent = active ? this.flags.paused ? "已暂停" : "播放中" : record.status === "completed" ? "已完成" : record.status === "watching" ? "观看中" : "未观看";
-    row.duration.textContent = formatTime(record.duration, true); row.duration.title = `总时长 ${formatTime(record.duration, true)}`;
+    row.duration.textContent = formatRowTime(record.duration, this.timeCharacters, true); row.duration.title = `总时长 ${formatTime(record.duration, true)}`;
     row.track.style.setProperty("--history", `${percent}%`); row.track.title = progressDescription(record);
     const jumping = Math.abs(record.position - Number(row.seek.value)) > 3 || row.seek.max !== String(Math.max(1, record.duration));
     row.seek.max = String(Math.max(1, record.duration)); row.seek.value = String(record.position);

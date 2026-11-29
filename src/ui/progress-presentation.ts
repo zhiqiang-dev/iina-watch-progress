@@ -7,6 +7,16 @@ export function formatTime(seconds: number, unknownWhenZero = false): string {
   const mins = String(minutes).padStart(2, "0");
   return hours ? `${String(hours).padStart(2, "0")}:${mins}:${secs}` : `${mins}:${secs}`;
 }
+
+/** Match one folder-wide format so fixed columns contain text rather than padding. */
+export function formatRowTime(seconds: number, characters: number, unknownWhenZero = false): string {
+  const value = formatTime(seconds, unknownWhenZero);
+  if (characters <= 5) return value === "—" ? "--:--" : value;
+  const hours = Math.max(2, characters - 6);
+  if (value === "—") return `${"-".repeat(hours)}:--:--`;
+  const parts = value.split(":");
+  return parts.length === 2 ? `${"0".repeat(hours)}:${value}` : `${parts[0]!.padStart(hours, "0")}:${parts[1]}:${parts[2]}`;
+}
 export function positionRatio(position: number, duration: number): number {
   return Number.isFinite(position) && Number.isFinite(duration) && duration > 0 ? Math.min(1, Math.max(0, position / duration)) : 0;
 }

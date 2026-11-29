@@ -78,7 +78,7 @@ describe("bundled sidebar interactions", () => {
     expect(app.el("list-content").style.getPropertyValue("--time-chars")).toBe("8");
     expect(app.el("list-content").querySelector('[data-active="true"] .row-duration')?.textContent).toBe("01:01:01");
     app.patch({ videos: [{ ...app.state.videos[3]!, duration: 0 }] });
-    expect(app.el("list-content").querySelector('[data-active="true"] .row-duration')?.textContent).toBe("—");
+    expect(app.el("list-content").querySelector('[data-active="true"] .row-duration')?.textContent).toBe("--:--:--");
     expect(app.el("list-content").querySelector<HTMLInputElement>('[data-active="true"] .row-seek')?.disabled).toBe(true);
   });
   it("refreshes collapsed selection details on expansion without stale positions or read-only controls", () => {
