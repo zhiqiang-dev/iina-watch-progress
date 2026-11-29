@@ -37,6 +37,15 @@
       "sha256": "f8876a1af479b377d6b15d8d5b7e8b96dbe6594731b849f6c8f83bd84a08f6a1",
       "bytes": 32728,
       "tests": 109
+    },
+    {
+      "version": "0.1.5",
+      "tag": "v0.1.5",
+      "sourceCommit": "571c5d564e61066002d9764ef171d33c2ae7045c",
+      "artifact": "iina-watch-progress-0.1.5.iinaplgz",
+      "sha256": "6629f6e18460dcc37728c80bf73ec2f8f1a5ffb9552375441450992b7a7cc39a",
+      "bytes": 32485,
+      "tests": 111
     }
   ]
 }
