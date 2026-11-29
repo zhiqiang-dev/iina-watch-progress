@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { JSDOM } from "jsdom";
 import { createRecord } from "../src/core/progress-engine";
 import { DEFAULT_BROWSE } from "../src/ui/browse-state";
+import { ROW_HEIGHT, COMPACT_ROW_HEIGHT } from "../src/ui/sidebar/virtual-list";
 import { MSG, type ViewPatch, type ViewSnapshot, type ViewState, type UIAction } from "../src/messaging/message-bus";
 
 let code: string, html: string;
@@ -52,6 +53,27 @@ function sidebar(count = 1000) {
 }
 
 describe("bundled sidebar interactions", () => {
+  it("keeps the browsing anchor when changing two-line density at the end of a long list", () => {
+    const app = sidebar(); app.key("list", "End"); app.flushFrames();
+    const list = app.el("list"), anchor = Math.floor(list.scrollTop / ROW_HEIGHT);
+    app.el<HTMLSelectElement>("density").value = "compact";
+    app.el("density").dispatchEvent(new app.w.Event("change")); app.flushFrames();
+    expect(Math.floor(list.scrollTop / COMPACT_ROW_HEIGHT)).toBe(anchor);
+    expect(app.el("selected-name").textContent).toBe("1000 课程.mp4");
+    expect(app.el("list-content").style.height).toBe(`${1000 * COMPACT_ROW_HEIGHT}px`);
+    expect(app.el("list-content").children.length).toBeLessThan(20);
+  });
+  it("keeps playback toggles and row seeking working after merging the time and progress line", () => {
+    const app = sidebar();
+    const active = app.el("list-content").querySelector<HTMLElement>('[data-active="true"]')!;
+    const seek = active.querySelector<HTMLInputElement>(".row-seek")!;
+    seek.value = "25"; seek.dispatchEvent(new app.w.Event("input", { bubbles: true }));
+    expect(active.querySelector(".row-position")?.textContent).toBe("0:25 / 1:40");
+    expect(active.querySelector<HTMLElement>(".row-position")?.title).toContain("剩余 1:15");
+    seek.dispatchEvent(new app.w.Event("change", { bubbles: true }));
+    active.querySelector<HTMLButtonElement>(".row-icon")!.click();
+    expect(app.actions).toEqual([{ type: "seek", id: app.state.activeId, position: 25 }, { type: "toggle-playback", id: app.state.activeId }]);
+  });
   it("keeps a long list virtualized and waits for IME completion before querying, without re-sorting", () => {
     const app = sidebar();
     expect(app.el("list-content").children.length).toBeLessThan(20);

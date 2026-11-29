@@ -1,13 +1,13 @@
 import type { VideoRecord } from "../../models/video-record";
 import type { VideoListModel } from "../video-list-model";
-import { formatTime, positionRatio, recentTime, remainingTime, progressDescription } from "../progress-presentation";
+import { formatTime, positionRatio, remainingTime, progressDescription } from "../progress-presentation";
 export { formatTime } from "../progress-presentation";
 
-export const ROW_HEIGHT = 88, COMPACT_ROW_HEIGHT = 68;
+export const ROW_HEIGHT = 60, COMPACT_ROW_HEIGHT = 48;
 const OVERSCAN = 3;
 interface Row {
   element: HTMLDivElement; button: HTMLButtonElement; title: HTMLDivElement; badge: HTMLSpanElement;
-  position: HTMLSpanElement; recent: HTMLSpanElement; track: HTMLDivElement; seek: HTMLInputElement;
+  position: HTMLSpanElement; track: HTMLDivElement; seek: HTMLInputElement;
   status: HTMLSpanElement; signature: string;
 }
 export interface PlaybackView { selectedId?: string; activeId?: string; paused: boolean; }
@@ -55,7 +55,8 @@ export class VirtualVideoList {
     if (!row || !record) return;
     row.track.dataset.jumping = "true";
     row.track.style.setProperty("--position", `${positionRatio(position, record.duration) * 100}%`);
-    row.position.textContent = `${formatTime(position)} / ${formatTime(record.duration, true)} · ${remainingTime(position, record.duration)}`;
+    row.position.textContent = `${formatTime(position)} / ${formatTime(record.duration, true)}`;
+    row.position.title = `最后位置 ${formatTime(position)} / ${formatTime(record.duration, true)} · ${remainingTime(position, record.duration)}`;
     row.seek.setAttribute("aria-valuetext", `${formatTime(position)} / ${formatTime(record.duration)}`);
   }
   private schedule(): void {
@@ -98,9 +99,7 @@ export class VirtualVideoList {
     const heading = document.createElement("div"); heading.className = "row-heading";
     const title = document.createElement("div"); title.className = "row-title";
     const badge = document.createElement("span"); badge.className = "row-badge"; heading.append(title, badge);
-    const details = document.createElement("div"); details.className = "row-details";
     const position = document.createElement("span"); position.className = "row-position";
-    const recent = document.createElement("span"); recent.className = "row-recent"; details.append(position, recent);
     const bottom = document.createElement("div"); bottom.className = "row-bottom";
     const track = document.createElement("div"); track.className = "progress-track row-progress";
     for (const name of ["progress-history", "progress-position", "progress-thumb"]) {
@@ -108,13 +107,13 @@ export class VirtualVideoList {
     }
     const seek = document.createElement("input"); seek.type = "range"; seek.className = "row-seek"; seek.min = "0"; seek.step = "1"; seek.tabIndex = -1; track.append(seek);
     const status = document.createElement("span"); status.className = "row-status";
-    bottom.append(track, status); body.append(heading, details, bottom); element.append(button, body);
-    return { element, button, title, badge, position, recent, track, seek, status, signature: "" };
+    bottom.append(position, track, status); body.append(heading, bottom); element.append(button, body);
+    return { element, button, title, badge, position, track, seek, status, signature: "" };
   }
   private patch(row: Row, record: VideoRecord, index: number, total: number): void {
     const active = this.flags.activeId === record.id, selected = this.flags.selectedId === record.id;
-    const percent = Math.floor(record.progress * 100), recent = recentTime(record.lastPlayedAt);
-    const signature = JSON.stringify([record.fileName, record.duration, percent, Math.floor(record.position), recent, record.status, active, selected, active && this.flags.paused, index, total, this.rowHeight]);
+    const percent = Math.floor(record.progress * 100);
+    const signature = JSON.stringify([record.fileName, record.duration, percent, Math.floor(record.position), record.lastPlayedAt, record.status, active, selected, active && this.flags.paused, index, total, this.rowHeight]);
     if (signature === row.signature || row.seek.dataset.scrubbing === "true") return;
     row.signature = signature; this.metrics.patched++;
     row.element.style.top = `${index * this.rowHeight}px`; row.element.style.height = `${this.rowHeight}px`;
@@ -122,7 +121,6 @@ export class VirtualVideoList {
     row.element.setAttribute("aria-selected", String(selected)); row.element.setAttribute("aria-posinset", String(index + 1)); row.element.setAttribute("aria-setsize", String(total));
     row.element.title = `${record.filePath}\n${progressDescription(record)}${record.lastPlayedAt ? `\n上次观看 ${new Date(record.lastPlayedAt).toLocaleString()}` : ""}`;
     row.title.textContent = record.fileName; row.badge.textContent = active ? this.flags.paused ? "已暂停" : "播放中" : "";
-    row.recent.textContent = recent; row.recent.title = record.lastPlayedAt ? new Date(record.lastPlayedAt).toLocaleString() : "尚未实际播放";
     row.track.style.setProperty("--history", `${percent}%`); row.track.title = progressDescription(record);
     const jumping = Math.abs(record.position - Number(row.seek.value)) > 3 || row.seek.max !== String(Math.max(1, record.duration));
     row.seek.max = String(Math.max(1, record.duration)); row.seek.value = String(record.position);
