@@ -2,6 +2,26 @@ import { describe, expect, it } from "vitest";
 import { BrowseStateStore, DEFAULT_BROWSE, captureAnchor, restoreAnchor } from "../src/ui/browse-state";
 
 describe("folder browsing memory", () => {
+  it("reads another view's latest state and respects an authoritative clear", () => {
+    const data = new Map<string, string>();
+    const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); } };
+    const a = new BrowseStateStore(storage), b = new BrowseStateStore(storage);
+    a.set("/A", { ...DEFAULT_BROWSE, scrollTop: 100 });
+    b.set("/A", { ...DEFAULT_BROWSE, scrollTop: 900, search: "新的搜索" });
+    expect(a.get("/A")).toMatchObject({ scrollTop: 900, search: "新的搜索" });
+    data.clear(); expect(a.get("/A")).toBeUndefined();
+  });
+  it("preserves unsaved local preferences when reads succeed but writes fail, then retries without losing other folders", () => {
+    let wire: string | null = null, fail = false;
+    const storage = { getItem: () => wire, setItem: (_key: string, value: string) => { if (fail) throw new Error("Quota"); wire = value; } };
+    const a = new BrowseStateStore(storage), b = new BrowseStateStore(storage);
+    a.set("/A", { ...DEFAULT_BROWSE, scrollTop: 100 }); fail = true;
+    a.set("/A", { ...DEFAULT_BROWSE, scrollTop: 900 }); expect(a.get("/A")?.scrollTop).toBe(900);
+    fail = false; b.set("/B", { ...DEFAULT_BROWSE, selectedId: "other" });
+    a.set("/A", { ...DEFAULT_BROWSE, scrollTop: 900 });
+    expect(new BrowseStateStore(storage).get("/A")?.scrollTop).toBe(900);
+    expect(a.get("/B")?.selectedId).toBe("other");
+  });
   it("does not write unchanged preferences and preserves updates from another view", () => {
     let wire: string | null = null, writes = 0;
     const storage = { getItem: () => wire, setItem: (_key: string, value: string) => { wire = value; writes++; } };

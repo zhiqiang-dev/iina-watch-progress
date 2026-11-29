@@ -22,25 +22,37 @@ function valid(value: unknown): value is BrowseState {
 /** Small UI-only preferences. Never enters the video-record snapshots. */
 export class BrowseStateStore {
   private memory = new Map<string, BrowseState>();
+  private pending = new Map<string, BrowseState>();
   constructor(private readonly storage?: StoragePort) {}
   private read(): Map<string, BrowseState> {
     if (!this.storage) return new Map(this.memory);
     try {
       const entries: unknown = JSON.parse(this.storage?.getItem(KEY) ?? "[]");
-      if (Array.isArray(entries)) return new Map(entries.filter(entry => Array.isArray(entry) &&
-        typeof entry[0] === "string" && valid(entry[1])).slice(-40));
+      if (Array.isArray(entries)) {
+        const latest = new Map<string, BrowseState>(entries.filter(entry => Array.isArray(entry) &&
+          typeof entry[0] === "string" && valid(entry[1])).slice(-40));
+        // A failed local write remains usable for this session; otherwise storage
+        // is authoritative so another WebView's newer preferences are visible.
+        for (const [folder, state] of this.pending) { latest.delete(folder); latest.set(folder, state); }
+        this.memory = new Map([...latest].slice(-40));
+        return new Map(this.memory);
+      }
     } catch { /* Unavailable WebView storage or corrupt UI preferences must not affect playback. */ }
     return new Map(this.memory);
   }
-  get(folder: string): BrowseState | undefined { const state = this.memory.get(folder) ?? this.read().get(folder); return state ? { ...state } : undefined; }
+  get(folder: string): BrowseState | undefined { const state = this.read().get(folder); return state ? { ...state } : undefined; }
   recentFolders(): string[] { return [...this.read().keys()].reverse(); }
   set(folder: string, state: BrowseState): void {
     if (!folder || !valid(state)) return;
     const entries = this.read();
-    if (JSON.stringify(entries.get(folder)) === JSON.stringify(state)) { this.memory = entries; return; }
+    if (!this.pending.size && JSON.stringify(entries.get(folder)) === JSON.stringify(state)) { this.memory = entries; return; }
     entries.delete(folder); entries.set(folder, { ...state });
     this.memory = new Map([...entries].slice(-40));
-    try { this.storage?.setItem(KEY, JSON.stringify([...this.memory])); } catch { /* Keep a session-only fallback. */ }
+    try { this.storage?.setItem(KEY, JSON.stringify([...this.memory])); this.pending.clear(); }
+    catch {
+      this.pending.set(folder, { ...state });
+      for (const key of this.pending.keys()) if (!this.memory.has(key)) this.pending.delete(key);
+    }
   }
 }
 
