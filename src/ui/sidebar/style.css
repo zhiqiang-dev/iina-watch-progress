@@ -73,6 +73,7 @@ h1 { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; font-weight: 650;
 .video-row[data-status=completed] .row-badge { color: var(--green); }
 .video-row[data-active=true] .row-badge { color: var(--blue); }
 .row-position, .row-duration { min-width: 0; white-space: nowrap; text-align: right; }
+.row-position { text-align: left; }
 .row-bottom { display: grid; grid-template-columns: calc(var(--time-chars, 5) * 1ch) minmax(28px, 1fr) calc(var(--time-chars, 5) * 1ch); align-items: center; gap: 8px; line-height: 16px; color: var(--secondary); font-size: 10px; font-variant-numeric: tabular-nums; }
 .jump-form { display: flex; align-items: center; gap: 6px; margin: 6px 0; font-size: 11px; }
 .jump-form input { width: 0; min-width: 36px; flex: 1; padding: 4px 6px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 5px; }
