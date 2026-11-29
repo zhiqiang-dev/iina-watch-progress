@@ -4,21 +4,45 @@ export interface MediaItem { id: string; path: string; playlistIndex?: number; }
 export interface ListedFile { filename: string; isDir: boolean; }
 
 export class FolderListingCache {
-  private cached?: { path: string; at: number; files?: ListedFile[]; error?: unknown };
-  constructor(private readonly read: (path: string) => ListedFile[], private readonly ttl = 5000) {}
+  private readonly entries = new Map<string, { at: number; files: ListedFile[] } | { at: number; error: unknown }>();
+  private fileCount = 0;
+  constructor(private readonly read: (path: string) => ListedFile[], private readonly ttl = 5000,
+    private readonly maxFolders = 8, private readonly maxFiles = 20_000) {}
   list(path: string, now: number, force = false): ListedFile[] {
-    if (!force && this.cached?.path === path && now - this.cached.at < this.ttl) {
-      if (this.cached.error) throw this.cached.error;
-      return this.cached.files!;
+    const cached = this.entries.get(path);
+    const age = cached ? now - cached.at : -1;
+    if (!force && cached && age >= 0 && age < ("error" in cached ? Math.min(this.ttl, 1000) : this.ttl)) {
+      this.entries.delete(path);
+      this.entries.set(path, cached);
+      if ("error" in cached) throw cached.error;
+      return cached.files;
     }
+    this.remove(path);
     try {
       const files = this.read(path);
       if (!Array.isArray(files)) throw new Error("文件夹不可访问");
-      this.cached = { path, at: now, files };
+      if (files.length <= this.maxFiles) {
+        this.entries.set(path, { at: now, files });
+        this.fileCount += files.length;
+        this.trim();
+      }
       return files;
     } catch (error) {
-      this.cached = { path, at: now, error };
+      this.entries.set(path, { at: now, error });
+      this.trim();
       throw error;
+    }
+  }
+  private remove(path: string): void {
+    const entry = this.entries.get(path);
+    if (entry && "files" in entry) this.fileCount -= entry.files.length;
+    this.entries.delete(path);
+  }
+  private trim(): void {
+    while (this.entries.size > Math.max(0, this.maxFolders) || this.fileCount > this.maxFiles) {
+      const oldest = this.entries.keys().next();
+      if (oldest.done) break;
+      this.remove(oldest.value);
     }
   }
 }
