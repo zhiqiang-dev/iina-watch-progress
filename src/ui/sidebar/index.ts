@@ -23,7 +23,7 @@ function disable(id: string, value: boolean): void { const node = el<HTMLButtonE
 const list = el("list"), model = new VideoListModel();
 if (window.wpPreview && new URLSearchParams(location.search).has("benchmark")) list.dataset.benchmark = "true";
 const visibleDurations = new VisibleDurations(ids => send({ type: "request-durations", ids }));
-const virtual = new VirtualVideoList(list, el("list-content"), model, ids => visibleDurations.update(ids));
+const virtual = new VirtualVideoList(list, el("list-content"), model, (ids, range) => visibleDurations.update(ids, range));
 const sections = new RenderSections();
 function changedSection(section: string, dependencies: readonly unknown[]): boolean {
   if (!sections.changed(section, dependencies)) return false;

@@ -2,6 +2,7 @@ import { MSG, type ViewState, type ViewSnapshot, type UIAction } from "../messag
 import { createRecord, markCompleted, resetRecord, updateProgress } from "../core/progress-engine";
 import { mediaId } from "../core/media-identity";
 import { DEFAULT_SETTINGS } from "../models/settings";
+import { LazyDurations } from "../core/lazy-durations";
 
 const folder = "/视频课程";
 const names = ["课程导论", "基础理论", "核心知识", "专题讲解", "案例分析", "综合应用", "强化练习", "课程总结"];
@@ -22,6 +23,8 @@ const videos = Array.from({ length: count }, (_, index) => {
   }
   return record;
 });
+const knownDurations = new Map(videos.map(record => [record.id, record.duration]));
+if (params.has("lazy")) for (const [index, record] of videos.entries()) if (index !== 3) record.duration = 0;
 const previewState: ViewSnapshot = { kind: "snapshot", scope: 1, paused: !params.has("live"), videos, items: videos.map((record, playlistIndex) => ({ id: record.id, path: record.filePath, playlistIndex })),
   folders: count ? [{ path: folder, name: "视频课程" }] : [], selectedFolder: count ? folder : undefined,
   activeId: count ? mediaId(`${folder}/04. 专题讲解.mp4`) : undefined,
@@ -32,6 +35,14 @@ function patch(changes: typeof videos = []): void {
   render?.({ kind: "patch", scope: 1, videos: changes, settings: previewState.settings, storage: previewState.storage,
     activeId: previewState.activeId ?? null, paused: previewState.paused ?? true, media: previewState.media, scanError: null });
 }
+const lazyDurations = new LazyDurations(async path => knownDurations.get(mediaId(path)),
+  id => previewState.videos.some(record => record.id === id && record.duration === 0),
+  (id, duration) => {
+    const index = previewState.videos.findIndex(record => record.id === id);
+    const record = previewState.videos[index]; if (!record) return;
+    previewState.videos[index] = { ...record, duration };
+    patch([previewState.videos[index]!]);
+  });
 window.wpPreview = true;
 window.iina = {
   onMessage(name, handler) { if (name === MSG.view) render = handler; },
@@ -59,7 +70,13 @@ window.iina = {
         if (previewState.activeId) previewState.media = { id: previewState.activeId, width: 1920, height: 1080, codec: "h264" };
         patch([previewState.videos[index]!]);
       }
-    } else if (action.type === "threshold") { previewState.settings.completionThreshold = action.value; patch(); }
+    } else if (action.type === "request-durations" && params.has("lazy")) {
+      lazyDurations.request("preview", action.ids.flatMap(id => {
+        const record = previewState.videos.find(record => record.id === id);
+        return record ? [{ id, path: record.filePath }] : [];
+      }));
+    } else if (action.type === "visibility" && !action.visible) lazyDurations.request("preview", []);
+    else if (action.type === "threshold") { previewState.settings.completionThreshold = action.value; patch(); }
     else if (action.type === "save-interval") { previewState.settings.saveIntervalSeconds = action.value; patch(); }
     else if (action.type === "refresh") render?.(previewState);
   },

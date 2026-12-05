@@ -67,7 +67,11 @@ describe("bundled sidebar interactions", () => {
     const id = request.ids[0]!, record = app.state.videos.find(record => record.id === id)!;
     app.patch({ videos: [{ ...record, duration: 90 }] });
     expect(app.el("list-content").querySelector(`[data-id="${id}"] .row-duration`)?.textContent).toBe("01:30");
-    app.key("list", "End"); app.flushFrames(); app.key("list", "Home"); app.flushFrames();
+    const beforeMove = app.actions.length;
+    app.key("list", "End"); app.flushFrames();
+    expect(app.actions).toHaveLength(beforeMove + 1);
+    expect(app.actions.at(-1)).toEqual({ type: "request-durations", ids: [] });
+    app.key("list", "Home"); app.flushFrames();
     const before = app.actions.length; vi.advanceTimersByTime(399); expect(app.actions).toHaveLength(before);
     vi.advanceTimersByTime(1); expect(app.actions).toHaveLength(before + 1);
     const latest = app.actions.at(-1)!;
