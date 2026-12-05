@@ -74,9 +74,10 @@ export class Coordinator {
     this.repository.flush(now);
   }
   publishAll(): void { for (const player of this.subscriptions.keys()) this.publish(player); }
-  durationCandidates(player: string, ids: string[], scope: number): DurationCandidate[] {
+  durationCandidates(player: string, ids: string[], scope: number): DurationCandidate[] | undefined {
     const subscription = this.subscriptions.get(player);
-    if (!subscription || subscription.scope !== scope || this.repository.storage.state.readOnly) return [];
+    if (!subscription || subscription.scope !== scope) return;
+    if (this.repository.storage.state.readOnly) return [];
     return [...new Set(ids)].slice(0, MAX_DURATION_REQUESTS).flatMap(id => {
       const record = this.repository.data.videos[id];
       return subscription.ids.has(id) && record?.duration === 0 && isVideo(record.filePath) ? [{ id, path: record.filePath }] : [];

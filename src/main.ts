@@ -40,6 +40,20 @@ let pendingResume: { path: string; position: number; expires: number } | undefin
 let syncTimer: string | undefined;
 let seekTimer: string | undefined;
 let media: MediaInfo | undefined;
+const requestedDurations: [string[], string[]] = [[], []];
+let durationRequestKey = "";
+function publishDurationRequests(): void {
+  if (closing || !connected) return;
+  const ids = [...new Set([
+    ...(sidebarReady && sidebarVisible && sidebarHostVisible ? requestedDurations[0] : []),
+    ...(detachedReady && detachedVisible ? requestedDurations[1] : []),
+  ])].filter(id => itemsById.has(id) && videosById.get(id)?.duration === 0 && !storage.readOnly);
+  if (!ids.length && !durationRequestKey) return;
+  const key = JSON.stringify([scope, ids]);
+  if (key === durationRequestKey) return;
+  durationRequestKey = key;
+  globalAPI.postMessage(MSG.durations, { ids, scope });
+}
 function refreshMedia(): void {
   if (!activePath) { media = undefined; return; }
   try {
@@ -66,6 +80,7 @@ function pollSidebarVisibility(): void {
   }
   catch { /* Older hosts without window introspection rely on WebView visibility. */ }
   const changed = visible !== sidebarHostVisible; sidebarHostVisible = visible;
+  if (changed) publishDurationRequests();
   if (changed && visible && sidebarVisible) postView(sidebar);
 }
 function postView(target?: IINA.API.SidebarView | IINA.API.StandaloneWindow): void {
@@ -111,6 +126,7 @@ function syncPlaylist(forceScan = false): void {
   listed = true;
   if (membershipChanged) {
     scope++;
+    requestedDurations[0] = []; requestedDurations[1] = []; durationRequestKey = "";
     for (const id of videosById.keys()) if (!itemsById.has(id)) videosById.delete(id);
   }
   if (membershipChanged || !connected)
@@ -219,10 +235,16 @@ function detach(): void {
   detachedVisible = true;
   if (detachedReady) postView(standaloneWindow);
 }
-function action(value: unknown): void {
+function action(value: unknown, detached = false): void {
   if (!object(value)) return;
   try {
     switch (value.type) {
+      case "request-durations":
+        if (Array.isArray(value.ids) && value.ids.length <= 32 && value.ids.every(id => typeof id === "string")) {
+          requestedDurations[detached ? 1 : 0] = value.ids;
+          publishDurationRequests();
+        }
+        break;
       case "play": case "continue":
         if (typeof value.id === "string") play(value.id, value.type === "continue");
         break;
@@ -284,10 +306,12 @@ function bindView(view: IINA.API.SidebarView | IINA.API.StandaloneWindow, detach
   onNativeMessage(view, MSG.action, (data: unknown) => {
     if (object(data) && data.type === "visibility" && typeof data.visible === "boolean") {
       if (detached) detachedVisible = data.visible; else sidebarVisible = data.visible;
+      if (!data.visible) requestedDurations[detached ? 1 : 0] = [];
+      publishDurationRequests();
       if (data.visible) postView(view);
       return;
     }
-    action(data);
+    action(data, detached);
   });
 }
 
@@ -306,6 +330,7 @@ onNativeMessage(globalAPI, MSG.records, (wire: unknown) => {
   connected = true;
   settings = data.settings;
   storage = data.storage;
+  if (storage.readOnly) { requestedDurations[0] = []; requestedDurations[1] = []; publishDurationRequests(); }
   if (data.kind !== "patch") videosById.clear();
   const changed: VideoRecord[] = [];
   for (const record of data.videos) if (itemsById.has(record.id)) {
@@ -362,6 +387,7 @@ iina.event.on("iina.window-will-close", () => {
   windowLoaded = false;
   connected = false;
   listed = false;
+  requestedDurations[0] = []; requestedDurations[1] = []; durationRequestKey = "";
   pendingResume = undefined;
   if (detachedLoaded) standaloneWindow.close();
   detachedLoaded = false;
@@ -373,6 +399,7 @@ iina.event.on("mpv.shutdown", () => {
   windowLoaded = false;
   connected = false;
   listed = false;
+  requestedDurations[0] = []; requestedDurations[1] = []; durationRequestKey = "";
   sidebarReady = false;
   detachedReady = false;
   if (session) globalAPI.postMessage(MSG.end, { session });

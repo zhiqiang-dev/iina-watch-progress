@@ -41,10 +41,11 @@ export type UIAction =
   | { type: "threshold" | "save-interval"; value: number }
   | { type: "seek"; id: string; position: number }
   | { type: "reveal-file"; id: string }
+  | { type: "request-durations"; ids: string[] }
   | { type: "visibility"; visible: boolean };
 
 export const MSG = {
   sync: "wp:sync", begin: "wp:begin", sample: "wp:sample", end: "wp:end",
   mark: "wp:mark", settings: "wp:settings", records: "wp:records", reset: "wp:reset",
-  ready: "wp:ready", view: "wp:view", action: "wp:action", disconnect: "wp:disconnect",
+  ready: "wp:ready", view: "wp:view", action: "wp:action", disconnect: "wp:disconnect", durations: "wp:durations",
 } as const;

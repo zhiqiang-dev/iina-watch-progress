@@ -9,6 +9,7 @@ import { SearchInput } from "../search-input";
 import { RenderSections } from "../render-sections";
 import { adjacentUnfinished, numberedVideos } from "../list-navigation";
 import { RowMenu } from "./row-menu";
+import { VisibleDurations } from "../visible-durations";
 
 interface WebViewBridge {
   postMessage(name: string, data?: unknown): void;
@@ -21,7 +22,8 @@ function width(id: string, value: string): void { const node = el(id); if (node.
 function disable(id: string, value: boolean): void { const node = el<HTMLButtonElement>(id); if (node.disabled !== value) node.disabled = value; }
 const list = el("list"), model = new VideoListModel();
 if (window.wpPreview && new URLSearchParams(location.search).has("benchmark")) list.dataset.benchmark = "true";
-const virtual = new VirtualVideoList(list, el("list-content"), model);
+const visibleDurations = new VisibleDurations(ids => send({ type: "request-durations", ids }));
+const virtual = new VirtualVideoList(list, el("list-content"), model, ids => visibleDurations.update(ids));
 const sections = new RenderSections();
 function changedSection(section: string, dependencies: readonly unknown[]): boolean {
   if (!sections.changed(section, dependencies)) return false;
@@ -211,6 +213,7 @@ function render(next: ViewState): void {
       virtual.scrollTo(index >= 0 ? index * virtual.rowHeight + anchor.anchorOffset : anchor.scrollTop);
     }
   } else {
+    visibleDurations.reset();
     rowMenu.close();
     if (state?.selectedFolder !== next.selectedFolder) {
       rememberNow();
@@ -446,6 +449,7 @@ el("show-stats").addEventListener("change", () => {
 });
 if (window.wpPreview) el("preview-label").hidden = false;
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden) visibleDurations.reset();
   cancelHover();
   rowMenu.close();
   virtual.setVisible(!document.hidden);

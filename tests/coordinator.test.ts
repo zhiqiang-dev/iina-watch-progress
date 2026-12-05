@@ -4,12 +4,23 @@ import { mediaId } from "../src/core/media-identity";
 import { MemoryFiles, repository, sample } from "./helpers";
 
 describe("multi-window coordinator", () => {
+  it("does not treat metadata as watching or completion and preserves a reset made while probing", () => {
+    const repo = repository(), coordinator = new Coordinator(repo, vi.fn(), vi.fn());
+    coordinator.sync("one", ["/A/01.mp4"], 1, 1);
+    const id = mediaId("/A/01.mp4"), record = repo.data.videos[id]!;
+    repo.put({ ...record, position: 96, maxPosition: 96, watchedTime: 10, status: "watching", playCount: 1, lastPlayedAt: 5 });
+    coordinator.duration(id, 100, 6);
+    expect(repo.data.videos[id]).toMatchObject({ progress: 0.96, status: "watching", position: 96, playCount: 1, lastPlayedAt: 5 });
+    repo.put({ ...repo.data.videos[id]!, duration: 0 });
+    coordinator.mark("one", id, false, 7); coordinator.duration(id, 100, 8);
+    expect(repo.data.videos[id]).toMatchObject({ duration: 100, progress: 0, status: "unwatched", position: 0, playCount: 0, lastPlayedAt: 0 });
+  });
   it("updates only unknown duration without marking playback, writing per file or losing manual completion", () => {
     const files = new MemoryFiles(), repo = repository(files), post = vi.fn(), coordinator = new Coordinator(repo, post, vi.fn());
     coordinator.sync("one", ["/A/01.mp4", "/A/02.mp4"], 1, 4);
     const id = mediaId("/A/01.mp4");
     expect(coordinator.durationCandidates("one", [id, id, mediaId("/B/01.mp4")], 4)).toEqual([{ id, path: "/A/01.mp4" }]);
-    expect(coordinator.durationCandidates("one", [id], 3)).toEqual([]);
+    expect(coordinator.durationCandidates("one", [id], 3)).toBeUndefined();
     coordinator.duration(id, 120, 2);
     expect(repo.data.videos[id]).toMatchObject({ duration: 120, status: "unwatched", position: 0, watchedTime: 0,
       firstPlayedAt: 0, lastPlayedAt: 0, playCount: 0, progress: 0 });

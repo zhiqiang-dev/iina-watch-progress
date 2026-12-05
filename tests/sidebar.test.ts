@@ -15,14 +15,14 @@ beforeAll(async () => {
 });
 afterEach(() => { opened.splice(0).forEach(dom => dom.window.close()); vi.useRealTimers(); });
 
-function sidebar(count = 1000, displaySetting?: string) {
+function sidebar(count = 1000, displaySetting?: string, unknownDurations = false) {
   vi.useFakeTimers();
   const dom = new JSDOM(html, { url: "https://preview.test/?benchmark=1", runScripts: "outside-only", pretendToBeVisual: true });
   opened.push(dom);
   const w = dom.window, document = w.document, actions: UIAction[] = [], frames = new Map<number, FrameRequestCallback>();
   let frameId = 0, receive: (message: ViewState) => void = () => {};
   const videos = Array.from({ length: count }, (_, i) => ({ ...createRecord(`/Course/${String(i + 1).padStart(3, "0")} 课程.mp4`, 1),
-    duration: 100, status: i < 3 ? "completed" as const : "unwatched" as const }));
+    duration: unknownDurations && i !== 3 ? 0 : 100, status: i < 3 ? "completed" as const : "unwatched" as const }));
   const state: ViewSnapshot = { kind: "snapshot", scope: 1, videos, items: videos.map(r => ({ id: r.id, path: r.filePath })),
     folders: [{ path: "/Course", name: "Course" }], selectedFolder: "/Course", activeId: videos[3]?.id, paused: true,
     settings: { completionThreshold: 0.95 }, storage: { readOnly: false, dirty: false, recovered: false, lastSavedAt: 1 } };
@@ -55,6 +55,36 @@ function sidebar(count = 1000, displaySetting?: string) {
 }
 
 describe("bundled sidebar interactions", () => {
+  it("waits for first paint before requesting only visible unknown durations, then debounces scrolling", () => {
+    const app = sidebar(1000, undefined, true);
+    expect(app.actions).toEqual([]); vi.advanceTimersByTime(1499); expect(app.actions).toEqual([]);
+    vi.advanceTimersByTime(1);
+    const request = app.actions.at(-1)!; expect(request.type).toBe("request-durations");
+    if (request.type !== "request-durations") throw new Error("Missing duration request");
+    expect(request.ids.length).toBeGreaterThan(0); expect(request.ids.length).toBeLessThan(20);
+    expect(request.ids).not.toContain(app.state.activeId);
+    expect(request.ids).not.toContain(app.state.videos[999]!.id);
+    const id = request.ids[0]!, record = app.state.videos.find(record => record.id === id)!;
+    app.patch({ videos: [{ ...record, duration: 90 }] });
+    expect(app.el("list-content").querySelector(`[data-id="${id}"] .row-duration`)?.textContent).toBe("01:30");
+    app.key("list", "End"); app.flushFrames(); app.key("list", "Home"); app.flushFrames();
+    const before = app.actions.length; vi.advanceTimersByTime(399); expect(app.actions).toHaveLength(before);
+    vi.advanceTimersByTime(1); expect(app.actions).toHaveLength(before + 1);
+    const latest = app.actions.at(-1)!;
+    expect(latest.type === "request-durations" && latest.ids.includes(id)).toBe(false);
+  });
+  it("cancels delayed duration requests when the page is hidden and requests the new viewport on return", () => {
+    const app = sidebar(1000, undefined, true);
+    Object.defineProperty(app.w.document, "hidden", { configurable: true, value: true });
+    app.w.document.dispatchEvent(new app.w.Event("visibilitychange")); vi.advanceTimersByTime(5000);
+    expect(app.actions.filter(action => action.type === "request-durations")).toEqual([]);
+    Object.defineProperty(app.w.document, "hidden", { configurable: true, value: false });
+    app.w.document.dispatchEvent(new app.w.Event("visibilitychange")); app.flushFrames(); vi.advanceTimersByTime(1500);
+    expect(app.actions.at(-1)?.type).toBe("request-durations");
+    Object.defineProperty(app.w.document, "hidden", { configurable: true, value: true });
+    app.w.document.dispatchEvent(new app.w.Event("visibilitychange"));
+    expect(app.actions.at(-2)).toEqual({ type: "request-durations", ids: [] });
+  });
   it("updates time column CSS only when the shared format grows", () => {
     const app = sidebar(), write = vi.spyOn(app.el("list-content").style, "setProperty");
     const record = app.state.videos[3]!;

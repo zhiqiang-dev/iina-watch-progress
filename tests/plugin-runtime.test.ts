@@ -13,7 +13,8 @@ beforeAll(async () => {
   [globalCode, mainCode] = await Promise.all([bundle("src/global.ts"), bundle("src/main.ts")]);
 });
 
-function runtime(options: { loadEvents?: boolean; unavailableFolder?: string; initialFiles?: [string, string][]; failWrites?: boolean } = {}) {
+function runtime(options: { loadEvents?: boolean; unavailableFolder?: string; initialFiles?: [string, string][]; failWrites?: boolean;
+  durationExec?: (file: string, args: string[]) => Promise<{ status: number; stdout: string; stderr: string }> } = {}) {
   const files = new Map<string, string>(options.initialFiles);
   const globalHandlers = new Map<string, (data: unknown, player: string) => void>();
   const childHandlers = new Map<string, (data: unknown) => void>();
@@ -22,6 +23,8 @@ function runtime(options: { loadEvents?: boolean; unavailableFolder?: string; in
   const viewHandlers = new Map<string, (data: unknown) => void>();
   const timers: (() => void)[] = [];
   const globalTimers: (() => void)[] = [];
+  const durationTimers = new Map<string, () => void>();
+  let nextTimeout = 0;
   let requestDepth = 0;
   const ticks: (() => void)[] = [];
   const autosaves = new Map<string, { callback: () => void; ms: number }>();
@@ -57,7 +60,8 @@ function runtime(options: { loadEvents?: boolean; unavailableFolder?: string; in
     showInFinder() {},
   };
   vm.runInNewContext(globalCode, {
-    iina: { file: fileAPI, console: consoleAPI, global: {
+    iina: { file: fileAPI, console: consoleAPI,
+      utils: options.durationExec ? { exec: options.durationExec, fileInPath: () => true } : undefined, global: {
       onMessage: (name: string, handler: (data: unknown, player: string) => void) => globalHandlers.set(name, handler),
       postMessage: (_player: string, name: string, data: unknown) => {
         if (requestDepth > 0) throw new Error("Unsafe synchronous cross-context reply");
@@ -66,7 +70,11 @@ function runtime(options: { loadEvents?: boolean; unavailableFolder?: string; in
     } }, setInterval: (callback: () => void, ms: number) => {
       const id = `global-timer-${++nextAutosave}`; autosaves.set(id, { callback, ms }); return id;
     }, clearInterval: (id: string) => autosaves.delete(id),
-    setTimeout: (callback: () => void) => { globalTimers.push(callback); return "global-timeout"; },
+    setTimeout: (callback: () => void, delay: number) => {
+      const id = `global-timeout-${++nextTimeout}`;
+      if (delay >= 250) durationTimers.set(id, callback); else globalTimers.push(callback);
+      return id;
+    }, clearTimeout: (id: string) => durationTimers.delete(id),
   });
   const ui = {
     loadFile: () => { viewLoads++; viewHandlers.clear(); },
@@ -122,7 +130,13 @@ function runtime(options: { loadEvents?: boolean; unavailableFolder?: string; in
   }
   return { files, properties, fire, hooks, errors, plays, commands, viewMessages, scans, reads, playerWindow,
     viewLoads: () => viewLoads,
-    autosaves, writes: () => writes,
+    autosaves, durationTimers, writes: () => writes,
+    runDuration: async () => {
+      const next = durationTimers.entries().next().value;
+      if (next) { durationTimers.delete(next[0]); next[1](); }
+      await new Promise<void>(resolve => setImmediate(resolve)); deliver();
+    },
+    globalRequest: (name: string, data: unknown) => { globalHandlers.get(name)?.(data, "player-one"); deliver(); },
     checkpoint: () => { for (const { callback } of autosaves.values()) callback(); deliver(); },
     tick: () => { ticks.forEach(tick => tick()); deliver(); },
     runTimers: () => { timers.splice(0).forEach(timer => timer()); deliver(); },
@@ -136,6 +150,39 @@ function runtime(options: { loadEvents?: boolean; unavailableFolder?: string; in
 }
 
 describe("bundled IINA main/global integration", () => {
+  it("loads duration only after a visible request, patches unwatched rows and persists without opening them", async () => {
+    const calls: string[][] = [];
+    const app = runtime({ durationExec: async (_file, args) => { calls.push(args); return { status: 0, stdout: "42.25", stderr: "" }; } });
+    const id = mediaId("/Course/02.mp4");
+    expect(calls).toEqual([]); expect(app.durationTimers.size).toBe(0);
+    app.action({ type: "request-durations", ids: [id] });
+    expect(calls).toEqual([]); expect(app.durationTimers.size).toBe(1);
+    await app.runDuration();
+    expect(calls).toHaveLength(1);
+    expect(app.state().videos.find(record => record.id === id)).toMatchObject({ duration: 42.25, status: "unwatched", watchedTime: 0, playCount: 0, lastPlayedAt: 0 });
+    expect(app.plays).toEqual([]); expect(app.commands).toEqual([]);
+    const writes = app.writes(); app.action({ type: "request-durations", ids: [id] }); await app.runDuration();
+    expect(calls).toHaveLength(1); expect(app.writes()).toBe(writes);
+    app.checkpoint();
+    const saved = [...app.files.values()].map(decodeSnapshot).sort((a, b) => b.revision - a.revision)[0]!;
+    expect(saved.payload.videos[id]?.duration).toBe(42.25);
+    const restored = runtime({ initialFiles: [...app.files], durationExec: async () => { throw new Error("Must use cache"); } });
+    restored.action({ type: "request-durations", ids: [id] });
+    expect(restored.durationTimers.size).toBe(0); expect(restored.state().videos.find(record => record.id === id)?.duration).toBe(42.25);
+  });
+  it("cancels duration requests on hidden views and rejects stale scope or unsubscribed paths", async () => {
+    const calls: string[][] = [], app = runtime({ durationExec: async (_file, args) => { calls.push(args); return { status: 0, stdout: "100", stderr: "" }; } });
+    const id = mediaId("/Course/02.mp4"), scope = app.state().scope;
+    app.action({ type: "request-durations", ids: [id] }); app.action({ type: "visibility", visible: false });
+    expect(app.durationTimers.size).toBe(0); await app.runDuration(); expect(calls).toEqual([]);
+    app.globalRequest(MSG.durations, { ids: [id], scope: (scope ?? 0) - 1 }); expect(app.durationTimers.size).toBe(0);
+    app.globalRequest(MSG.durations, { ids: [mediaId("/Private/secret.mp4")], scope }); expect(app.durationTimers.size).toBe(0);
+    app.action({ type: "visibility", visible: true }); app.action({ type: "request-durations", ids: [id] });
+    app.globalRequest(MSG.durations, { ids: [], scope: (scope ?? 0) - 1 });
+    expect(app.durationTimers.size).toBe(1); app.fire("iina.window-will-close"); expect(app.durationTimers.size).toBe(0);
+    const protectedApp = runtime({ initialFiles: [["@data/records.json", "bad"]], durationExec: async () => { throw new Error("Must not probe"); } });
+    protectedApp.action({ type: "request-durations", ids: [id] }); expect(protectedApp.durationTimers.size).toBe(0);
+  });
   it("does not schedule writes in read-only mode or broadcast unchanged failed retries", () => {
     const protectedApp = runtime({ initialFiles: [["@data/records.json", "bad"]] });
     expect(protectedApp.state().storage.readOnly).toBe(true);
