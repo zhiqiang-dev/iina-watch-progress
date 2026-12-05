@@ -1,4 +1,18 @@
-# 保存与列表性能说明（0.1.8）
+# 保存与列表性能说明（0.1.9）
+
+## 0.1.9 可见项总时长懒加载
+
+2026-12-05：插件启动、同步文件夹和恢复快照不直接发起时长探测。WebView 先绘制列表，初次可见项停留 1500 ms 后请求；之后可见未知项变化采用 400 ms 去抖。每个视图最多请求 32 项（含视口附近少量预取项），播放器合并侧栏和独立窗口请求，过滤已知时长，携带目录 scope 发往全局实例。旧 scope 请求被忽略，订阅外文件不接受读取请求。
+
+全局只有一个串行 worker，窗口间轮换处理，相同路径共享结果；任务间至少让出 250 ms。滚动替换旧请求，隐藏、换目录、关闭窗口清除排队工作，进行中的结果只有仍被请求时才采用。失败缓存最多 512 条，冷却 5 分钟，不设置持续重试定时器；重新进入可见范围才能触发新尝试。正常时长写入现有 `VideoRecord.duration`，不会单独立即 flush，沿用双快照保存周期及 schemaVersion 1。
+
+读取顺序为 `/usr/bin/mdls` 的 `kMDItemDurationSeconds`，再尝试现有标准 Homebrew 路径的 ffprobe。由官方 [`utils.exec`](https://docs.iina.io/interfaces/IINA.API.Utils) 调用，参数逐项传递，没有文件名到 shell 源码的拼接。通过系统 nice 降低进程调度优先级，Perl alarm 在 exec 后保留，限制每个工具 2 秒；Spotlight 回退到 ffprobe 时单文件最多启动两个工具。ffprobe 仅输出容器/流时长，限制探测字节参数为 1 MiB、分析时间为 1 秒并只允许本地文件/管道协议，不解码完整视频；这些参数不是所有容器的绝对磁盘读取量上限。参见 [ffprobe 官方文档](https://ffmpeg.org/ffprobe.html)。不下载或随插件打包 ffprobe，现有文件系统权限不变。
+
+IINA 1.5.1 的 exec 实现在插件队列上等待进程退出（[源码](https://github.com/iina/iina/blob/v1.5.1/iina/JavascriptAPIUtils.swift#L199)），所以探测仍有开销，慢文件可能延迟全局消息；串行、低优先级、可见范围和实际终止限制用于控制开销，不能承诺零影响。只读保护不启动探测。实际播放获得的时长优先，迟到的元数据不覆盖它；只补时长不改变完成状态、观看时间、播放次数、最近观看或播放位置。
+
+149 项自动验证通过。包括首次绘制后才请求、滚动去抖、隐藏取消、多窗口去重、旧目录范围拒绝、快照恢复缓存、观看状态保持，以及实际编译的示例桥与侧栏端到端 DOM 测试。macOS 本机用隔离临时目录生成 2.4 秒 MP4 和 MKV，实际执行生产参数读取均正确；包含空格、中文和字面 `$()` 的路径。另用 sleep 验证 alarm 确实终止进程。可选原生命令测试在缺少 macOS/ffmpeg/ffprobe 时跳过。本轮浏览器控制工具超时，没有新截图或真实 IINA/WKWebView 性能测量，没有访问用户视频或观看记录。
+
+复现：`pnpm check`；专项测试 `duration-probe.test.ts`、`lazy-durations.test.ts`、`duration-native.test.ts`、`lazy-preview.test.ts`，以及 sidebar/coordinator/plugin-runtime 的新增用例。`pnpm preview` 后访问 `/?count=1000&lazy=1` 可观察示例时长逐步补全；滚到末尾后才补齐该区域，预览不会运行本机媒体工具。
 
 ## 0.1.8 间距修正与六项优化
 
