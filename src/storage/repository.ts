@@ -22,6 +22,14 @@ export class Repository {
     this.data.videos[record.id] = record;
     this.storage.state.dirty = true;
   }
+  setDuration(id: string, duration: number, now: number): boolean {
+    const record = this.data.videos[id];
+    // Playback is authoritative. A late metadata result must not overwrite it or resurrect a reset.
+    if (!record || record.duration > 0 || this.storage.state.readOnly || !Number.isFinite(duration) || duration <= 0) return false;
+    this.put({ ...record, duration, updatedAt: now,
+      progress: record.status === "completed" ? 1 : Math.min(1, record.maxPosition / duration) });
+    return true;
+  }
   mark(id: string, completed: boolean, now: number): boolean {
     const record = this.data.videos[id];
     if (!record || this.storage.state.readOnly) return false;

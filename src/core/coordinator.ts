@@ -1,5 +1,6 @@
 import { PlaybackTracker, type PlaybackSample } from "./playback-tracker";
-import { normalizePath, mediaId } from "./media-identity";
+import { normalizePath, mediaId, isVideo } from "./media-identity";
+import { MAX_DURATION_REQUESTS, type DurationCandidate } from "./lazy-durations";
 import { updateProgress } from "./progress-engine";
 import type { Repository } from "../storage/repository";
 import type { RecordsMessage } from "../messaging/message-bus";
@@ -73,6 +74,17 @@ export class Coordinator {
     this.repository.flush(now);
   }
   publishAll(): void { for (const player of this.subscriptions.keys()) this.publish(player); }
+  durationCandidates(player: string, ids: string[], scope: number): DurationCandidate[] {
+    const subscription = this.subscriptions.get(player);
+    if (!subscription || subscription.scope !== scope || this.repository.storage.state.readOnly) return [];
+    return [...new Set(ids)].slice(0, MAX_DURATION_REQUESTS).flatMap(id => {
+      const record = this.repository.data.videos[id];
+      return subscription.ids.has(id) && record?.duration === 0 && isVideo(record.filePath) ? [{ id, path: record.filePath }] : [];
+    });
+  }
+  duration(id: string, duration: number, now: number): void {
+    if (this.repository.setDuration(id, duration, now)) this.publishInterested(id);
+  }
   private publishInterested(id: string): void {
     for (const [player, { ids }] of this.subscriptions) if (ids.has(id)) this.publish(player, false, id);
   }

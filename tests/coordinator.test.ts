@@ -4,6 +4,26 @@ import { mediaId } from "../src/core/media-identity";
 import { MemoryFiles, repository, sample } from "./helpers";
 
 describe("multi-window coordinator", () => {
+  it("updates only unknown duration without marking playback, writing per file or losing manual completion", () => {
+    const files = new MemoryFiles(), repo = repository(files), post = vi.fn(), coordinator = new Coordinator(repo, post, vi.fn());
+    coordinator.sync("one", ["/A/01.mp4", "/A/02.mp4"], 1, 4);
+    const id = mediaId("/A/01.mp4");
+    expect(coordinator.durationCandidates("one", [id, id, mediaId("/B/01.mp4")], 4)).toEqual([{ id, path: "/A/01.mp4" }]);
+    expect(coordinator.durationCandidates("one", [id], 3)).toEqual([]);
+    coordinator.duration(id, 120, 2);
+    expect(repo.data.videos[id]).toMatchObject({ duration: 120, status: "unwatched", position: 0, watchedTime: 0,
+      firstPlayedAt: 0, lastPlayedAt: 0, playCount: 0, progress: 0 });
+    expect(files.writes).toBe(0); expect(post.mock.calls.at(-1)?.[1].videos).toHaveLength(1);
+    coordinator.duration(id, 150, 3); expect(repo.data.videos[id]?.duration).toBe(120);
+    const manual = mediaId("/A/02.mp4"); coordinator.mark("one", manual, true, 4);
+    coordinator.duration(manual, 90, 5);
+    expect(repo.data.videos[manual]).toMatchObject({ duration: 90, status: "completed", completionSource: "manual", progress: 1, playCount: 0 });
+    repo.flush(6); expect(repository(files).data.videos[id]?.duration).toBe(120);
+    repo.storage.state.readOnly = true;
+    expect(coordinator.durationCandidates("one", [id], 4)).toEqual([]);
+    expect(repo.setDuration("missing", 100, 7)).toBe(false);
+    for (const value of [0, -1, NaN, Infinity]) expect(repo.setDuration(manual, value, 7)).toBe(false);
+  });
   it("saves a newly completed video immediately even on a non-flush periodic sample", () => {
     const files = new MemoryFiles(), repo = repository(files), coordinator = new Coordinator(repo, vi.fn(), vi.fn());
     coordinator.sync("one", ["/A/01.mp4"], 1); coordinator.begin("one", "s1", "/A/01.mp4", 1);
